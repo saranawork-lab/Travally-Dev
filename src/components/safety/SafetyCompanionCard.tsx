@@ -391,9 +391,14 @@ export const SafetyCompanionCard: React.FC<SafetyCompanionCardProps> = ({
     }
   };
 
+  const [origin, setOrigin] = useState("");
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
   // Link Management
   const trackingUrl = session?.shareToken
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/safety/live/${session.shareToken}`
+    ? `${origin}/safety/live/${session.shareToken}`
     : "";
 
   const handleCopyLink = () => {

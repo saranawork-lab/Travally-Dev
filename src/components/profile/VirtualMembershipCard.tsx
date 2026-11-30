@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   RotateCcw,
   CheckCircle,
@@ -49,18 +49,28 @@ export const VirtualMembershipCard: React.FC<VirtualMembershipCardProps> = ({
   const [mousePos, setMousePos] = useState({ x: 50, y: 50 });
   const [isHovering, setIsHovering] = useState(false);
 
-  // Format full date: e.g. "Sep 26, 2026"
+  const [fallbackDate, setFallbackDate] = useState("2026");
+  useEffect(() => {
+    if (!memberSince) {
+      setFallbackDate(
+        new Date().toLocaleDateString("en-US", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      );
+    }
+  }, [memberSince]);
+
+  // Format full date: e.g. "Sep 26, 2026" (UTC-pinned for SSR consistency)
   const formattedDate = memberSince
     ? new Date(memberSince).toLocaleDateString("en-US", {
         day: "numeric",
         month: "short",
         year: "numeric",
+        timeZone: "UTC",
       })
-    : new Date().toLocaleDateString("en-US", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
+    : fallbackDate;
 
   const tierFormatted =
     membershipTier === "FOUNDING_EXPLORER"

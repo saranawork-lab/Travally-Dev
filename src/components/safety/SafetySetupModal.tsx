@@ -228,8 +228,13 @@ export const SafetySetupModal: React.FC<SafetySetupModalProps> = ({
     }
   };
 
+  const [origin, setOrigin] = useState("");
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
   const trackingUrl = createdSession?.shareToken
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/safety/live/${createdSession.shareToken}`
+    ? `${origin}/safety/live/${createdSession.shareToken}`
     : "";
 
   const handleCopyLink = () => {
