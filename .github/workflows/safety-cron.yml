@@ -12,11 +12,20 @@ jobs:
     steps:
       - name: Trigger Safety Check-in Evaluation
         env:
-          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL || 'https://travally.com' }}
+          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          echo "Triggering safety check-in evaluator at $APP_URL/api/cron/safety-checkins"
-          curl -f -s -X POST "$APP_URL/api/cron/safety-checkins" \
+          if [ -z "$APP_URL" ]; then
+            echo "Error: GitHub Secret NEXT_PUBLIC_APP_URL is not configured. Set it to your production URL (e.g. https://travally.in)."
+            exit 1
+          fi
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: GitHub Secret CRON_SECRET is not configured."
+            exit 1
+          fi
+          BASE_URL="${APP_URL%/}"
+          echo "Triggering safety check-in evaluator at $BASE_URL/api/cron/safety-checkins"
+          curl -f -s -S -X POST "$BASE_URL/api/cron/safety-checkins" \
             -H "Authorization: Bearer $CRON_SECRET" \
-            -H "Content-Type: application/json" || echo "Warning: Cron execution returned non-zero status"
+            -H "Content-Type: application/json"
 

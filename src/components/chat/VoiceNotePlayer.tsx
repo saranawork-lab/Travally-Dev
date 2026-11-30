@@ -9,6 +9,7 @@ interface VoiceNotePlayerProps {
   waveform?: number[];
   isMe?: boolean;
   isTravel?: boolean;
+  footerRight?: React.ReactNode;
 }
 
 export function VoiceNotePlayer({
@@ -17,6 +18,7 @@ export function VoiceNotePlayer({
   waveform,
   isMe = false,
   isTravel = false,
+  footerRight,
 }: VoiceNotePlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -30,7 +32,17 @@ export function VoiceNotePlayer({
     25, 45, 60, 35, 80, 65, 40, 90, 75, 50, 85, 95, 60, 45, 75, 55, 35, 65,
     80, 50, 30, 60, 45, 25,
   ];
-  const bars = waveform && waveform.length >= 8 ? waveform : defaultWaveform;
+  const rawBars = waveform && waveform.length >= 4 ? waveform : defaultWaveform;
+  const bars =
+    rawBars.length === 24
+      ? rawBars
+      : Array.from({ length: 24 }, (_, idx) => {
+          const srcIdx = Math.min(
+            rawBars.length - 1,
+            Math.floor((idx / 24) * rawBars.length)
+          );
+          return rawBars[srcIdx];
+        });
 
   useEffect(() => {
     if (!audioUrl) {
@@ -133,13 +145,13 @@ export function VoiceNotePlayer({
     totalDuration > 0 ? Math.min(1, currentTime / totalDuration) : 0;
 
   return (
-    <div className="flex items-center gap-3 py-1 px-1 min-w-[240px] sm:min-w-[270px] max-w-[320px] select-none">
+    <div className="flex items-center gap-2 py-0.5 px-0.5 w-[210px] sm:w-[225px] select-none">
       {/* Play/Pause Button */}
       <button
         type="button"
         onClick={togglePlay}
         disabled={hasError}
-        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-all ${
+        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-all ${
           hasError
             ? "bg-slate-400 dark:bg-slate-600 text-white cursor-not-allowed opacity-60"
             : isMe
@@ -151,64 +163,68 @@ export function VoiceNotePlayer({
         title={hasError ? "Audio unavailable" : isPlaying ? "Pause" : "Play voice note"}
       >
         {isPlaying ? (
-          <Pause className="w-4 h-4 fill-current" />
+          <Pause className="w-3.5 h-3.5 fill-current" />
         ) : (
-          <Play className="w-4 h-4 ml-0.5 fill-current" />
+          <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />
         )}
       </button>
 
       {/* Waveform & Scrubber */}
       <div className="flex-1 min-w-0 flex flex-col justify-center">
-        {/* Waveform Bars */}
-        <div
-          className="flex items-center gap-[2.5px] h-7 cursor-pointer py-1"
-          title="Tap to seek"
-        >
-          {bars.map((heightPercent, idx) => {
-            const barFraction = (idx + 1) / bars.length;
-            const isPlayed = progressFraction >= barFraction;
-            const heightPx = Math.max(
-              4,
-              Math.min(24, Math.round((heightPercent / 100) * 24))
-            );
+        {/* Waveform Bars + Duration Secs beside rhythm */}
+        <div className="flex items-center gap-1.5">
+          <div
+            className="flex-1 min-w-0 flex items-center justify-between gap-[2px] h-6 cursor-pointer py-0.5 overflow-hidden"
+            title="Tap to seek"
+          >
+            {bars.map((heightPercent, idx) => {
+              const barFraction = (idx + 1) / bars.length;
+              const isPlayed = progressFraction >= barFraction;
+              const heightPx = Math.max(
+                3,
+                Math.min(20, Math.round((heightPercent / 100) * 20))
+              );
 
-            return (
-              <div
-                key={idx}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSeek(idx);
-                }}
-                style={{ height: `${heightPx}px` }}
-                className={`w-1 rounded-full transition-colors duration-100 ${
-                  isPlayed
-                    ? isTravel
-                      ? "bg-orange-600 dark:bg-orange-400"
-                      : "bg-emerald-700 dark:bg-emerald-400"
-                    : "bg-slate-300 dark:bg-slate-600/70 hover:bg-slate-400"
-                }`}
-              />
-            );
-          })}
-        </div>
+              return (
+                <div
+                  key={idx}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSeek(idx);
+                  }}
+                  style={{ height: `${heightPx}px` }}
+                  className={`w-[3px] shrink-0 rounded-full transition-colors duration-100 ${
+                    isPlayed
+                      ? isTravel
+                        ? "bg-orange-600 dark:bg-orange-400"
+                        : "bg-emerald-700 dark:bg-emerald-400"
+                      : "bg-slate-300 dark:bg-slate-600/70 hover:bg-slate-400"
+                  }`}
+                />
+              );
+            })}
+          </div>
 
-        {/* Duration & Speed */}
-        <div className="flex items-center justify-between text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-          <span className="tabular-nums">
+          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
             {isPlaying ? formatTime(currentTime) : formatTime(totalDuration)}
           </span>
+        </div>
 
-          <div className="flex items-center gap-2">
+        {/* Speed + Mic on left; Sent Time on right */}
+        <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggleSpeed}
-              className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition"
+              className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition cursor-pointer"
               title="Change playback speed"
             >
               {playbackRate}x
             </button>
             <Mic className="w-3 h-3 text-slate-400 opacity-60" />
           </div>
+
+          {footerRight && <div className="shrink-0">{footerRight}</div>}
         </div>
       </div>
     </div>

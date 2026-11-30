@@ -534,9 +534,11 @@ export default function ActiveChatPage() {
   // WhatsApp-style Voice Note Hold/Tap tracking refs
   const isHoldingMicRef = useRef<boolean>(false);
   const isRecordingVoiceRef = useRef<boolean>(false);
+  const didLongPressRef = useRef<boolean>(false);
   const pointerDownTimeRef = useRef<number>(0);
   const micLongPressTimerRef = useRef<any>(null);
   const tooltipTimeoutRef = useRef<any>(null);
+  const transcribedTextRef = useRef<string>("");
 
   const showInstructionToast = (msg: string) => {
     if (tooltipTimeoutRef.current) clearTimeout(tooltipTimeoutRef.current);
@@ -546,7 +548,7 @@ export default function ActiveChatPage() {
     }, 3000);
   };
 
-  // 1. Double-Tap Voice Typing (Speech-to-Text directly into chat input box)
+  // 1. Single-Tap Voice Typing (Speech-to-Text directly into chat input box)
   const startSpeechRecognition = () => {
     if (typeof window === "undefined") return;
 
@@ -563,15 +565,39 @@ export default function ActiveChatPage() {
 
     if (isTranscribing) {
       if (recognitionRef.current) {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
         try {
           recognitionRef.current.stop();
         } catch {}
+        recognitionRef.current = null;
       }
       setIsTranscribing(false);
+      const spoken = transcribedTextRef.current.trim();
+      transcribedTextRef.current = "";
+      if (spoken) {
+        handleSendMessage({
+          text: spoken,
+          replyTo: replyingTo || undefined,
+        });
+        setReplyingTo(null);
+      }
       return;
     }
 
     try {
+      // Abort any lingering previous recognition instance so stale onend/onerror cannot reset state
+      if (recognitionRef.current) {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        try {
+          recognitionRef.current.abort();
+        } catch {}
+        recognitionRef.current = null;
+      }
+
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
@@ -580,16 +606,15 @@ export default function ActiveChatPage() {
           ? navigator.language
           : "en-US";
 
-      const initialBase = inputMessage;
+      transcribedTextRef.current = "";
 
-      // Instant UI & haptic feedback upon double-tap trigger
+      // Instant UI & haptic feedback upon single-tap trigger
       setIsTranscribing(true);
       if (typeof navigator !== "undefined" && navigator.vibrate) {
         try {
           navigator.vibrate([40, 50, 40]);
         } catch {}
       }
-      showInstructionToast("🎙️ Voice typing active — Speak now! Tap mic to stop.");
 
       recognition.onstart = () => {
         setIsTranscribing(true);
@@ -608,24 +633,34 @@ export default function ActiveChatPage() {
           }
         }
 
-        const speechOutput = (finalStr + (interimStr ? " " + interimStr : "")).trim();
-        const fullMessage = initialBase.trim()
-          ? `${initialBase.trim()} ${speechOutput}`
-          : speechOutput;
-
-        setInputMessage(fullMessage);
+        transcribedTextRef.current = (finalStr + (interimStr ? " " + interimStr : "")).trim();
       };
 
       recognition.onerror = (event: any) => {
         console.error("Speech recognition error:", event.error);
+        if (event.error === "aborted") return;
+        transcribedTextRef.current = "";
         setIsTranscribing(false);
         if (event.error === "not-allowed") {
           showInstructionToast("Microphone access denied in browser settings");
+        } else if (event.error === "audio-capture") {
+          showInstructionToast("No microphone detected or mic is busy");
+        } else if (event.error === "network") {
+          showInstructionToast("Speech service network error — try again");
         }
       };
 
       recognition.onend = () => {
         setIsTranscribing(false);
+        const spoken = transcribedTextRef.current.trim();
+        transcribedTextRef.current = "";
+        if (spoken) {
+          handleSendMessage({
+            text: spoken,
+            replyTo: replyingTo || undefined,
+          });
+          setReplyingTo(null);
+        }
       };
 
       recognitionRef.current = recognition;
@@ -729,11 +764,20 @@ export default function ActiveChatPage() {
         reader.onloadend = () => {
           const base64Audio = reader.result as string;
           let waveform = sampledWaveformRef.current;
-          if (!waveform || waveform.length < 8) {
+          if (!waveform || waveform.length < 4) {
             waveform = [
-              25, 45, 60, 35, 80, 65, 40, 90, 75, 50, 85, 95, 60, 45, 75, 55, 35,
-              65, 80, 50, 30, 60,
+              28, 52, 74, 42, 88, 70, 45, 95, 80, 56, 90, 100, 68, 48, 82, 62, 38,
+              72, 86, 54, 34, 66, 78, 44,
             ];
+          } else if (waveform.length !== 24) {
+            // Resample to exact 24 bars for consistent rhythm across all recordings
+            waveform = Array.from({ length: 24 }, (_, idx) => {
+              const srcIdx = Math.min(
+                waveform.length - 1,
+                Math.floor((idx / 24) * waveform.length)
+              );
+              return waveform[srcIdx];
+            });
           }
 
           // WhatsApp-style: Stage into type box for preview, review & approval before sending
@@ -765,26 +809,30 @@ export default function ActiveChatPage() {
             if (!analyserRef.current) return;
             analyserRef.current.getByteFrequencyData(dataArray);
 
-            const barsCount = 20;
-            const step = Math.max(1, Math.floor(dataArray.length / barsCount));
-            const newWave: number[] = [];
+            const barsCount = 24;
+            // Focus on vocal frequency range (bins 1..16) and boost sensitivity for clear sound-level bars
+            const vocalBins = 16;
+            let vocalSum = 0;
+            for (let b = 0; b < vocalBins; b++) {
+              vocalSum += dataArray[b] || 0;
+            }
+            const vocalLevel = Math.min(100, Math.round(((vocalSum / vocalBins) / 115) * 100));
 
+            const newWave: number[] = [];
             for (let i = 0; i < barsCount; i++) {
-              const val = dataArray[i * step] || 0;
+              const binVal = dataArray[i % vocalBins] || 0;
+              const boosted = Math.round((binVal / 120) * 100);
               const normalized = Math.max(
-                12,
-                Math.min(100, Math.round((val / 255) * 100))
+                14,
+                Math.min(100, Math.round(boosted * 0.65 + vocalLevel * 0.35))
               );
               newWave.push(normalized);
             }
 
             setLiveWaveform(newWave);
 
-            if (Math.random() < 0.25 && sampledWaveformRef.current.length < 24) {
-              const avg = Math.round(
-                newWave.reduce((a, b) => a + b, 0) / newWave.length
-              );
-              sampledWaveformRef.current.push(avg);
+            if (sampledWaveformRef.current.length < 96) {
+              sampledWaveformRef.current.push(Math.max(14, vocalLevel));
             }
 
             animFrameRef.current = requestAnimationFrame(updateWaveform);
@@ -862,6 +910,8 @@ export default function ActiveChatPage() {
   };
 
   const handleMicPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
     // If speech-to-text is already running, tap stops it
     if (isTranscribing) {
       startSpeechRecognition();
@@ -873,18 +923,20 @@ export default function ActiveChatPage() {
     } catch {}
 
     isHoldingMicRef.current = true;
+    didLongPressRef.current = false;
     pointerDownTimeRef.current = Date.now();
 
     if (micLongPressTimerRef.current) {
       clearTimeout(micLongPressTimerRef.current);
     }
 
-    // 120ms threshold cleanly differentiates a tap from a hold
+    // 350ms threshold cleanly differentiates a single tap from a hold
     micLongPressTimerRef.current = setTimeout(() => {
       if (isHoldingMicRef.current) {
+        didLongPressRef.current = true;
         startVoiceRecording();
       }
-    }, 120);
+    }, 350);
   };
 
   const handleMicPointerUp = (e: React.PointerEvent) => {
@@ -897,11 +949,11 @@ export default function ActiveChatPage() {
       micLongPressTimerRef.current = null;
     }
 
-    const holdDuration = Date.now() - pointerDownTimeRef.current;
+    if (!isHoldingMicRef.current) return;
     isHoldingMicRef.current = false;
 
-    if (holdDuration < 250 && !isRecordingVoiceRef.current) {
-      // Tap (< 250ms): toggle speech-to-text voice typing
+    if (!didLongPressRef.current && !isRecordingVoiceRef.current) {
+      // Single tap: toggle speech-to-text voice typing reliably with no dead-zone gap
       startSpeechRecognition();
       return;
     }
@@ -2683,12 +2735,12 @@ export default function ActiveChatPage() {
                         </div>
                       )}
 
-                      {/* ── HOVER / TAP ACTION BUTTONS AT SIDE OF BUBBLE (CHEVRON OPTIONS) ── */}
+                      {/* ── HOVER ACTION BUTTON AT SIDE OF BUBBLE (DESKTOP ONLY) ── */}
                       {!isSelectMode && !parsed.isDeleted && (
                         <div
                           data-chat-actions="true"
-                          className={`flex absolute top-1.5 items-center gap-1 opacity-70 sm:opacity-0 sm:group-hover/bubble:opacity-100 focus-within:opacity-100 transition-all duration-150 z-20 ${
-                            isMe ? "right-[calc(100%+6px)]" : "left-[calc(100%+6px)]"
+                          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 items-center gap-1 opacity-0 pointer-events-none group-hover/bubble:opacity-100 group-hover/bubble:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150 z-20 ${
+                            isMe ? "right-full pr-1.5" : "left-full pl-1.5"
                           }`}
                         >
                           {/* ⌵ Context Menu Trigger */}
@@ -2954,7 +3006,7 @@ export default function ActiveChatPage() {
                         (() => {
                           const callInfo = parseCallLog(parsed.text);
                           return (
-                            <div className={`w-full min-w-[240px] max-w-[310px] rounded-[20px] p-3 border transition-all shadow-xs ${
+                            <div className={`w-full min-w-[200px] max-w-[255px] rounded-2xl px-2.5 py-2 border transition-all shadow-xs ${
                               callInfo.isMissed
                                 ? isMe
                                   ? "bg-gradient-to-br from-rose-50/95 via-rose-50/60 to-amber-50/50 dark:from-[#251519] dark:via-[#1e171a] dark:to-[#1a1719] border-rose-200/90 dark:border-rose-900/60"
@@ -2963,43 +3015,43 @@ export default function ActiveChatPage() {
                                   ? "bg-gradient-to-br from-emerald-50/95 via-teal-50/60 to-emerald-50/50 dark:from-[#12231b] dark:via-[#15201b] dark:to-[#12231b] border-emerald-200/90 dark:border-emerald-900/60"
                                   : "bg-white dark:bg-[#15201b] border-emerald-200/80 dark:border-emerald-900/50"
                             }`}>
-                              <div className="flex items-center gap-3">
-                                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
+                              <div className="flex items-center gap-2.5">
+                                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
                                   callInfo.isMissed
                                     ? "bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900/60"
                                     : "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-900/60"
                                 }`}>
                                   {callInfo.isMissed ? (
-                                    <PhoneMissed className="w-5 h-5 shrink-0" />
+                                    <PhoneMissed className="w-4 h-4 shrink-0" />
                                   ) : (
-                                    <PhoneCall className="w-5 h-5 shrink-0" />
+                                    <PhoneCall className="w-4 h-4 shrink-0" />
                                   )}
                                 </div>
 
                                 <div className="min-w-0 flex-1">
-                                  <h4 className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
+                                  <h4 className="text-[12px] font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
                                     {callInfo.title}
                                   </h4>
-                                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5 leading-normal">
+                                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium truncate leading-snug">
                                     {callInfo.subtitle}
                                   </p>
                                 </div>
                               </div>
 
-                              <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-slate-200/60 dark:border-slate-800/80">
+                              <div className="flex items-center justify-between pt-1.5 mt-1.5 border-t border-slate-200/60 dark:border-slate-800/80">
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleStartVoiceCall();
                                   }}
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-semibold transition shadow-xs active:scale-95 cursor-pointer hover:brightness-105 ${
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold transition shadow-xs active:scale-95 cursor-pointer hover:brightness-105 ${
                                     callInfo.isMissed
                                       ? "bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-rose-500/20"
                                       : "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-emerald-500/20"
                                   }`}
                                 >
-                                  <Phone className="w-3 h-3 shrink-0" />
+                                  <Phone className="w-2.5 h-2.5 shrink-0" />
                                   <span>{callInfo.actionText}</span>
                                 </button>
 
@@ -3021,39 +3073,39 @@ export default function ActiveChatPage() {
                           );
                         })()
                       ) : parsed.mediaType === "AUDIO" && parsed.mediaData?.audioUrl ? (
-                        <div className="flex flex-col gap-1 min-w-0">
-                          <VoiceNotePlayer
-                            audioUrl={parsed.mediaData.audioUrl}
-                            duration={parsed.mediaData.duration}
-                            waveform={parsed.mediaData.waveform}
-                            isMe={isMe}
-                            isTravel={isTravel}
-                          />
-                          <div
-                            className={`inline-flex items-center gap-0.5 ml-auto pl-1.5 self-end shrink-0 select-none pb-0.5 ${
-                              isMe
-                                ? isTravel
-                                  ? "text-orange-950/60 dark:text-orange-300/60"
-                                  : "text-emerald-950/60 dark:text-emerald-300/60"
-                                : "text-slate-400 dark:text-slate-500"
-                            }`}
-                          >
-                            <span
-                              className="text-[8.5px] font-medium tracking-tight whitespace-nowrap"
-                              title={formatTimeAgo(msg.createdAt)}
+                        <VoiceNotePlayer
+                          audioUrl={parsed.mediaData.audioUrl}
+                          duration={parsed.mediaData.duration}
+                          waveform={parsed.mediaData.waveform}
+                          isMe={isMe}
+                          isTravel={isTravel}
+                          footerRight={
+                            <div
+                              className={`inline-flex items-center gap-0.5 shrink-0 select-none ${
+                                isMe
+                                  ? isTravel
+                                    ? "text-orange-950/60 dark:text-orange-300/60"
+                                    : "text-emerald-950/60 dark:text-emerald-300/60"
+                                  : "text-slate-400 dark:text-slate-500"
+                              }`}
                             >
-                              {formatMessageTime(msg.createdAt)}
-                            </span>
-                            {isMe && (
-                              <MessageStatusBeacon
-                                status={deliveryStatus}
-                                size={12}
-                                recipientName={otherParticipantName}
-                                timestamp={formatMessageTime(msg.createdAt)}
-                              />
-                            )}
-                          </div>
-                        </div>
+                              <span
+                                className="text-[8.5px] font-medium tracking-tight whitespace-nowrap"
+                                title={formatTimeAgo(msg.createdAt)}
+                              >
+                                {formatMessageTime(msg.createdAt)}
+                              </span>
+                              {isMe && (
+                                <MessageStatusBeacon
+                                  status={deliveryStatus}
+                                  size={12}
+                                  recipientName={otherParticipantName}
+                                  timestamp={formatMessageTime(msg.createdAt)}
+                                />
+                              )}
+                            </div>
+                          }
+                        />
                       ) : (parsed.mediaType === "TRIP" || parsed.mediaType === "LOCATION") && parsed.text && parsed.text !== "📍 Location Pin" ? (
                         <div className="text-[12px] font-bold text-slate-800 dark:text-slate-100 opacity-90 px-0.5 pt-0.5">
                           {parsed.text}
@@ -3314,28 +3366,76 @@ export default function ActiveChatPage() {
                               router.push(`/activities/${conversation.activityId || conversation.activity.id}`);
                             }
                           }}
-                          className={`mt-2 p-3 rounded-2xl border ${
-                            isTravel
-                              ? "border-orange-200/90 dark:border-orange-800/60 hover:border-orange-400"
-                              : "border-emerald-200/90 dark:border-emerald-800/60 hover:border-emerald-400"
-                          } bg-white/80 dark:bg-[#18241f] text-slate-800 dark:text-slate-200 shadow-xs flex items-start gap-3 cursor-pointer transition hover:shadow-md`}
+                          className="mt-1 py-0.5 flex items-center gap-2.5 cursor-pointer transition-opacity hover:opacity-85"
                           title="Click to view itinerary"
                         >
-                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 text-emerald-700 border border-emerald-300/80 flex items-center justify-center shrink-0 shadow-xs">
-                            <Compass className="w-4 h-4" />
+                          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 text-emerald-700 border border-emerald-300/80 flex items-center justify-center shrink-0 shadow-xs">
+                            <Compass className="w-3.5 h-3.5" />
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <strong className="block text-xs font-bold truncate text-slate-900 dark:text-white">
+                          <div className="min-w-0 flex-1 leading-tight space-y-1">
+                            <strong className="block text-[11.5px] font-bold truncate text-slate-900 dark:text-white">
                               {parsed.mediaData.title}
                             </strong>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                              {parsed.mediaData.dates}
-                            </p>
-                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block mt-0.5">
-                              {parsed.mediaData.budget}
-                            </span>
+                            {(() => {
+                              const rawDates = String(parsed.mediaData.dates || "");
+                              const daysMatch = rawDates.match(/(\d+)\s*days?/i);
+                              const daysNum = daysMatch ? parseInt(daysMatch[1], 10) : 0;
+                              const cleanDateRange = rawDates.replace(/\s*[•·-]\s*\d+\s*days?/i, "").trim();
+
+                              const rawBudget = String(parsed.mediaData.budget || "");
+                              const compactBudget = rawBudget
+                                .replace(/₹\s*([\d,]+)/g, (_, n) => {
+                                  const num = parseInt(n.replace(/,/g, ""), 10);
+                                  if (!isNaN(num) && num >= 1000) {
+                                    const k = (num / 1000).toFixed(num % 1000 === 0 ? 0 : 1).replace(/\.0$/, "");
+                                    return `₹${k}k`;
+                                  }
+                                  return `₹${n}`;
+                                })
+                                .replace(/\s*[–-]\s*₹/g, "–")
+                                .replace(/\s*per\s+traveler/i, "/pp")
+                                .replace(/\s*per\s+person/i, "/pp")
+                                .trim();
+
+                              return (
+                                <>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                                      {cleanDateRange}
+                                    </span>
+                                    {daysNum > 0 && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9.5px] font-bold ${
+                                          isTravel
+                                            ? "bg-orange-500/15 text-orange-700 dark:text-orange-300"
+                                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                        }`}
+                                        title={`${daysNum} Days`}
+                                      >
+                                        <span className="inline-flex items-center gap-[1.5px]">
+                                          {Array.from({ length: Math.min(daysNum, 6) }).map((_, i) => (
+                                            <span
+                                              key={i}
+                                              className={`w-1 h-1 rounded-full ${
+                                                isTravel ? "bg-orange-500" : "bg-emerald-500"
+                                              }`}
+                                            />
+                                          ))}
+                                        </span>
+                                        <span>{daysNum}D</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  {compactBudget && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md bg-emerald-500/10 dark:bg-emerald-500/15 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                      <span>{compactBudget}</span>
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
-                          <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 self-center" />
+                          <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
                         </div>
                       )}
 
@@ -3532,17 +3632,17 @@ export default function ActiveChatPage() {
               </div>
 
               {/* Real-Time Live Waveform Graph Animation */}
-              <div className="flex items-center gap-[2.5px] h-7 px-2 overflow-hidden flex-1 justify-center max-w-[160px] sm:max-w-[220px]">
+              <div className="flex items-center justify-between gap-[2px] h-6 px-2 overflow-hidden flex-1 max-w-[160px] sm:max-w-[200px]">
                 {liveWaveform.map((val, idx) => {
                   const heightPx = Math.max(
-                    4,
-                    Math.min(26, Math.round((val / 100) * 26))
+                    3,
+                    Math.min(20, Math.round((val / 100) * 20))
                   );
                   return (
                     <div
                       key={idx}
                       style={{ height: `${heightPx}px` }}
-                      className="w-1 bg-rose-500 dark:bg-rose-400 rounded-full transition-all duration-75"
+                      className="w-[3px] shrink-0 bg-rose-500 dark:bg-rose-400 rounded-full transition-all duration-75"
                     />
                   );
                 })}
@@ -3582,7 +3682,7 @@ export default function ActiveChatPage() {
 
               {/* Waveform Rhythm Bars (Clickable Scrubber) */}
               <div
-                className="flex-1 flex items-center gap-[2.5px] h-7 px-2.5 overflow-hidden cursor-pointer justify-center"
+                className="flex-1 flex items-center justify-between gap-[2px] h-6 px-2.5 overflow-hidden cursor-pointer"
                 onClick={handleSeekPreview}
                 title="Tap to scrub voice rhythm"
               >
@@ -3590,14 +3690,14 @@ export default function ActiveChatPage() {
                   const frac = idx / stagedVoiceNote.waveform.length;
                   const isPlayed = frac <= previewProgress;
                   const heightPx = Math.max(
-                    4,
-                    Math.min(26, Math.round((val / 100) * 26))
+                    3,
+                    Math.min(20, Math.round((val / 100) * 20))
                   );
                   return (
                     <div
                       key={idx}
                       style={{ height: `${heightPx}px` }}
-                      className={`w-1 rounded-full transition-all duration-75 ${
+                      className={`w-[3px] shrink-0 rounded-full transition-all duration-75 ${
                         isPlayed
                           ? "bg-emerald-600 dark:bg-emerald-400"
                           : "bg-slate-300 dark:bg-slate-600"
@@ -3658,15 +3758,16 @@ export default function ActiveChatPage() {
                 {isTranscribing && (
                   <div className="w-full flex items-center justify-between pb-1.5 mb-1 border-b border-emerald-200 dark:border-emerald-800/60 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 animate-in fade-in duration-150">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                      <span>🎙️ Listening... Speak now!</span>
+                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                      <span>Recording... Speak now</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => startSpeechRecognition()}
-                      className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 font-bold hover:bg-emerald-200 transition cursor-pointer"
+                      className="text-[10px] px-2.5 py-0.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-bold transition cursor-pointer flex items-center gap-1"
                     >
-                      Done
+                      <span className="w-2 h-2 rounded-[2px] bg-white inline-block" />
+                      <span>Stop</span>
                     </button>
                   </div>
                 )}
@@ -3685,7 +3786,7 @@ export default function ActiveChatPage() {
                     }}
                     placeholder={
                       isTranscribing
-                        ? "Speak now, words will appear here..."
+                        ? "Recording voice... tap Stop to send"
                         : t.tapToMessage
                     }
                     className="flex-1 max-h-32 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none resize-none leading-relaxed py-1.5"
@@ -3736,54 +3837,72 @@ export default function ActiveChatPage() {
             >
               <Send className="w-5 h-5 ml-0.5" />
             </button>
-          ) : inputMessage.trim() && !isRecordingVoice ? (
-            <button
-              type="button"
-              onClick={() => handleSendMessage()}
-              disabled={sending}
-              className={`w-11 h-11 rounded-2xl ${
-                isTravel
-                  ? "bg-gradient-to-br from-orange-100 via-amber-50 to-orange-100 hover:from-orange-200 hover:to-amber-100 text-orange-700 dark:from-orange-950/80 dark:to-amber-900/60 dark:text-orange-300 border border-orange-300/80 dark:border-orange-700/60"
-                  : "bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 hover:from-emerald-200 hover:to-teal-100 text-emerald-800 dark:from-emerald-950/80 dark:to-teal-900/60 dark:text-emerald-300 border border-emerald-300/80 dark:border-emerald-700/60"
-              } shadow-xs flex items-center justify-center shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer`}
-              title="Send message"
-            >
-              <Send className="w-5 h-5 ml-0.5" />
-            </button>
           ) : (
             <div className="relative shrink-0">
-              {/* Floating Instruction Tooltip */}
-              {recordingTooltip && (
-                <div className="absolute right-0 bottom-full mb-2.5 z-30 pointer-events-none animate-in fade-in slide-in-from-bottom-1 duration-150">
-                  <div className="bg-slate-900/95 text-white text-[11px] font-medium py-1.5 px-3 rounded-xl shadow-lg border border-slate-700/60 whitespace-nowrap flex items-center gap-1.5 backdrop-blur-xs">
-                    <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>{recordingTooltip}</span>
-                  </div>
+              {/* Floating Instruction / Voice-Note Recording Pill */}
+              {(isRecordingVoice || recordingTooltip) && !isTranscribing && (
+                <div className="absolute right-0 bottom-full mb-2.5 z-30 animate-in fade-in slide-in-from-bottom-1 duration-150">
+                  {isRecordingVoice ? (
+                    <div className="bg-rose-950/95 text-white text-[11px] font-semibold py-1.5 px-3 rounded-xl shadow-lg border border-rose-500/60 whitespace-nowrap flex items-center gap-2 backdrop-blur-xs pointer-events-none">
+                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+                      <span>Recording voice note...</span>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-900/95 text-white text-[11px] font-medium py-1.5 px-3 rounded-xl shadow-lg border border-slate-700/60 whitespace-nowrap flex items-center gap-1.5 backdrop-blur-xs pointer-events-none">
+                      <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>{recordingTooltip}</span>
+                    </div>
+                  )}
                 </div>
               )}
 
-              <button
-                type="button"
-                onPointerDown={handleMicPointerDown}
-                onPointerUp={handleMicPointerUp}
-                onPointerCancel={handleMicPointerCancel}
-                onContextMenu={(e) => e.preventDefault()}
-                style={{ touchAction: "none" }}
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition-all select-none cursor-pointer ${
-                  isRecordingVoice
-                    ? "bg-rose-500 text-white ring-4 ring-rose-400/50 scale-105 shadow-md animate-pulse"
-                    : isTranscribing
-                    ? "bg-emerald-600 text-white ring-4 ring-emerald-400/50 shadow-md animate-pulse"
-                    : "bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 hover:from-emerald-200 hover:to-teal-100 text-emerald-800 dark:from-emerald-950/80 dark:to-teal-900/60 dark:text-emerald-300 border border-emerald-300/80 dark:border-emerald-700/60 shadow-xs active:scale-95"
-                }`}
-                title="Hold to record voice message • Tap to voice type"
-              >
-                <Mic
-                  className={`w-5 h-5 ${
-                    isRecordingVoice || isTranscribing ? "animate-bounce" : ""
+              {isTranscribing ? (
+                <button
+                  type="button"
+                  onClick={() => startSpeechRecognition()}
+                  className="w-11 h-11 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white ring-4 ring-rose-400/40 shadow-md flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+                  title="Stop & send"
+                >
+                  <span className="w-3.5 h-3.5 rounded-[3px] bg-white block" />
+                </button>
+              ) : inputMessage.trim() && !isRecordingVoice ? (
+                <button
+                  type="button"
+                  onClick={() => handleSendMessage()}
+                  disabled={sending}
+                  className={`w-11 h-11 rounded-2xl ${
+                    isTravel
+                      ? "bg-gradient-to-br from-orange-100 via-amber-50 to-orange-100 hover:from-orange-200 hover:to-amber-100 text-orange-700 dark:from-orange-950/80 dark:to-amber-900/60 dark:text-orange-300 border border-orange-300/80 dark:border-orange-700/60"
+                      : "bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 hover:from-emerald-200 hover:to-teal-100 text-emerald-800 dark:from-emerald-950/80 dark:to-teal-900/60 dark:text-emerald-300 border border-emerald-300/80 dark:border-emerald-700/60"
+                  } shadow-xs flex items-center justify-center shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer`}
+                  title="Send message"
+                >
+                  <Send className="w-5 h-5 ml-0.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onPointerDown={handleMicPointerDown}
+                  onPointerUp={handleMicPointerUp}
+                  onPointerCancel={handleMicPointerCancel}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{ touchAction: "none" }}
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition-all select-none cursor-pointer ${
+                    isRecordingVoice
+                      ? "bg-rose-500 text-white ring-4 ring-rose-400/50 scale-105 shadow-md animate-pulse"
+                      : isTranscribing
+                      ? "bg-emerald-600 text-white ring-4 ring-emerald-400/50 shadow-md animate-pulse"
+                      : "bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 hover:from-emerald-200 hover:to-teal-100 text-emerald-800 dark:from-emerald-950/80 dark:to-teal-900/60 dark:text-emerald-300 border border-emerald-300/80 dark:border-emerald-700/60 shadow-xs active:scale-95"
                   }`}
-                />
-              </button>
+                  title="Tap to voice type • Hold to record voice message"
+                >
+                  <Mic
+                    className={`w-5 h-5 ${
+                      isRecordingVoice || isTranscribing ? "animate-bounce" : ""
+                    }`}
+                  />
+                </button>
+              )}
             </div>
           )}
         </div>

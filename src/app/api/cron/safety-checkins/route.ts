@@ -1,32 +1,42 @@
+import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { SafetyService } from "@/server/safety/safetyService";
 
 export const dynamic = "force-dynamic";
 
+function isValidSecret(provided: string, expected: string): boolean {
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
 /**
  * GET /api/cron/safety-checkins
  * POST /api/cron/safety-checkins
  * Autonomous background cron endpoint to evaluate overdue safety check-in deadlines.
- * Protected by CRON_SECRET header or query parameter.
+ * Protected by Bearer CRON_SECRET Authorization header.
  */
 async function handleCron(req: NextRequest) {
   try {
-    const cronSecret = process.env.CRON_SECRET || "travally-safety-cron-dev-secret-2026";
-
-    // Validate authorization header or query secret
-    const authHeader = req.headers.get("authorization");
-    const customHeader = req.headers.get("x-cron-secret");
-    const { searchParams } = new URL(req.url);
-    const querySecret = searchParams.get("secret");
-
-    const providedSecret =
-      (authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null) ||
-      customHeader ||
-      querySecret;
-
-    if (!providedSecret || providedSecret !== cronSecret) {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    if (!cronSecret) {
+      console.error("Cron /api/cron/safety-checkins configuration error: CRON_SECRET is not set.");
       return NextResponse.json(
-        { error: "Unauthorized. Valid CRON_SECRET is required to trigger safety check-in evaluation." },
+        { error: "Server configuration error: CRON_SECRET is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const authHeader = req.headers.get("authorization");
+    const providedSecret =
+      authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+
+    if (!providedSecret || !isValidSecret(providedSecret, cronSecret)) {
+      return NextResponse.json(
+        { error: "Unauthorized. Valid Bearer CRON_SECRET is required to trigger safety check-in evaluation." },
         { status: 401 }
       );
     }

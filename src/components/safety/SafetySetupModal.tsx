@@ -49,6 +49,10 @@ export const SafetySetupModal: React.FC<SafetySetupModalProps> = ({
   const [contactMode, setContactMode] = useState<"EXTERNAL" | "Travally">(
     existingSession?.contactUserId ? "EXTERNAL" : "Travally"
   );
+  const [origin, setOrigin] = useState("");
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   // External Contact fields
   const [contactName, setContactName] = useState(existingSession?.contactName || "");
@@ -227,11 +231,6 @@ export const SafetySetupModal: React.FC<SafetySetupModalProps> = ({
       setIsSubmitting(false);
     }
   };
-
-  const [origin, setOrigin] = useState("");
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const trackingUrl = createdSession?.shareToken
     ? `${origin}/safety/live/${createdSession.shareToken}`

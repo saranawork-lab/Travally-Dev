@@ -50,7 +50,9 @@ export const VirtualMembershipCard: React.FC<VirtualMembershipCardProps> = ({
   const [isHovering, setIsHovering] = useState(false);
 
   const [fallbackDate, setFallbackDate] = useState("2026");
+  const [nowMs, setNowMs] = useState<number | null>(null);
   useEffect(() => {
+    setNowMs(Date.now());
     if (!memberSince) {
       setFallbackDate(
         new Date().toLocaleDateString("en-US", {
@@ -86,9 +88,11 @@ export const VirtualMembershipCard: React.FC<VirtualMembershipCardProps> = ({
       ? "🌍"
       : "🎖️";
 
-  // Calculate membership duration
-  const memberSinceDate = memberSince ? new Date(memberSince) : new Date();
-  const daysSince = Math.max(0, Math.floor((Date.now() - memberSinceDate.getTime()) / (1000 * 60 * 60 * 24)));
+  // Calculate membership duration deterministically after mount to avoid SSR/client mismatch
+  const daysSince =
+    nowMs !== null && memberSince
+      ? Math.max(0, Math.floor((nowMs - new Date(memberSince).getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
   const memberDuration =
     daysSince < 30
       ? `${daysSince}d`
@@ -405,8 +409,8 @@ export const VirtualMembershipCard: React.FC<VirtualMembershipCardProps> = ({
                           key={i}
                           className="bg-white/80"
                           style={{
-                            width: `${Math.random() > 0.5 ? 2 : 1}px`,
-                            height: `${14 + Math.floor(Math.random() * 10)}px`,
+                            width: `${(i * 7 + 3) % 2 === 0 ? 2 : 1}px`,
+                            height: `${14 + ((i * 13 + 5) % 10)}px`,
                           }}
                         />
                       ))}

@@ -11,7 +11,6 @@ import {
   VolumeX,
   Check,
   X,
-  ShieldCheck,
   Radio,
   AlertCircle,
   Volume1,
@@ -753,12 +752,7 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       {phase === "ACTIVE_CALL" && (
         <div className="w-full max-w-sm sm:max-w-md bg-gradient-to-b from-slate-900 via-[#0d1612] to-[#080d0a] text-white rounded-3xl border border-emerald-500/25 shadow-2xl p-6 sm:p-8 flex flex-col items-center justify-between min-h-[500px] animate-scale-in relative overflow-hidden">
           {/* Top Status Bar */}
-          <div className="w-full flex items-center justify-between text-xs text-slate-400">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/10 text-[11px] font-bold text-emerald-400">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>P2P WebRTC Encrypted</span>
-            </div>
-
+          <div className="w-full flex items-center justify-end text-xs text-slate-400 min-h-[24px]">
             {callStatus === "CONNECTED" && (
               <span className="font-mono text-xs font-bold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-800/60">
                 {formatDuration(callDuration)}

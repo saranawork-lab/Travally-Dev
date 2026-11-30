@@ -52,3 +52,6 @@ scratch_*
 *.log
 
 .vercel
+
+# Local Netlify folder
+.netlify
