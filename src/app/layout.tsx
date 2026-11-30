@@ -8,14 +8,9 @@ import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { getCurrentUser } from "@/lib/auth";
 import { AuthProvider } from "@/context/AuthContext";
-import dynamic from "next/dynamic";
 import BrandIntroLoader from "@/components/common/BrandIntroLoader";
 import DesktopSidebar from "@/components/layout/DesktopSidebar";
-
-const GlobalIncomingCallListener = dynamic(
-  () => import("@/components/chat/GlobalIncomingCallListener").then((mod) => mod.GlobalIncomingCallListener),
-  { ssr: false }
-);
+import { GlobalIncomingCallListener } from "@/components/chat/GlobalIncomingCallListener";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
@@ -121,7 +116,7 @@ export default async function RootLayout({
 
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
+      <head suppressHydrationWarning>
         <script
           dangerouslySetInnerHTML={{
             __html: `
