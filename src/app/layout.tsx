@@ -116,16 +116,6 @@ export default async function RootLayout({
 
   return (
     <html lang="en" suppressHydrationWarning>
-      <head suppressHydrationWarning>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              // Enforce light mode only
-              document.documentElement.classList.remove('dark');
-            `,
-          }}
-        />
-      </head>
       <body
         suppressHydrationWarning
         className={`${inter.className} min-h-screen flex flex-col antialiased bg-[#f8fafc] dark:bg-[#090d0b] text-slate-900 dark:text-slate-100 overflow-x-hidden w-full max-w-full`}
