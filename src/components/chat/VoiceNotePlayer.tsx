@@ -9,6 +9,7 @@ interface VoiceNotePlayerProps {
   waveform?: number[];
   isMe?: boolean;
   isTravel?: boolean;
+  avatarUrl?: string | null;
   footerRight?: React.ReactNode;
 }
 
@@ -18,6 +19,7 @@ export function VoiceNotePlayer({
   waveform,
   isMe = false,
   isTravel = false,
+  avatarUrl,
   footerRight,
 }: VoiceNotePlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -37,12 +39,12 @@ export function VoiceNotePlayer({
     rawBars.length === 24
       ? rawBars
       : Array.from({ length: 24 }, (_, idx) => {
-          const srcIdx = Math.min(
-            rawBars.length - 1,
-            Math.floor((idx / 24) * rawBars.length)
-          );
-          return rawBars[srcIdx];
-        });
+        const srcIdx = Math.min(
+          rawBars.length - 1,
+          Math.floor((idx / 24) * rawBars.length)
+        );
+        return rawBars[srcIdx];
+      });
 
   useEffect(() => {
     if (!audioUrl) {
@@ -151,22 +153,35 @@ export function VoiceNotePlayer({
         type="button"
         onClick={togglePlay}
         disabled={hasError}
-        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-all ${
-          hasError
-            ? "bg-slate-400 dark:bg-slate-600 text-white cursor-not-allowed opacity-60"
+        className={`relative overflow-hidden w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm active:scale-95 transition-all ${hasError
+          ? "bg-slate-400 dark:bg-slate-600 text-white cursor-not-allowed opacity-60"
+          : avatarUrl
+            ? "text-white cursor-pointer border border-black/10 dark:border-white/15"
             : isMe
-            ? isTravel
-              ? "bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+              ? isTravel
+                ? "bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+                : "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
               : "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-            : "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-        }`}
+          }`}
         title={hasError ? "Audio unavailable" : isPlaying ? "Pause" : "Play voice note"}
       >
-        {isPlaying ? (
-          <Pause className="w-3.5 h-3.5 fill-current" />
-        ) : (
-          <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />
+        {avatarUrl && !hasError && (
+          <>
+            <img
+              src={avatarUrl}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <span className="absolute inset-0 bg-black/35 hover:bg-black/45 transition-colors" />
+          </>
         )}
+        <span className="relative z-10 flex items-center justify-center drop-shadow-xs">
+          {isPlaying ? (
+            <Pause className="w-3.5 h-3.5 fill-current" />
+          ) : (
+            <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />
+          )}
+        </span>
       </button>
 
       {/* Waveform & Scrubber */}
@@ -193,13 +208,12 @@ export function VoiceNotePlayer({
                     handleSeek(idx);
                   }}
                   style={{ height: `${heightPx}px` }}
-                  className={`w-[3px] shrink-0 rounded-full transition-colors duration-100 ${
-                    isPlayed
-                      ? isTravel
-                        ? "bg-orange-600 dark:bg-orange-400"
-                        : "bg-emerald-700 dark:bg-emerald-400"
-                      : "bg-slate-300 dark:bg-slate-600/70 hover:bg-slate-400"
-                  }`}
+                  className={`w-[3px] shrink-0 rounded-full transition-colors duration-100 ${isPlayed
+                    ? isTravel
+                      ? "bg-orange-600 dark:bg-orange-400"
+                      : "bg-emerald-700 dark:bg-emerald-400"
+                    : "bg-slate-300 dark:bg-slate-600/70 hover:bg-slate-400"
+                    }`}
                 />
               );
             })}

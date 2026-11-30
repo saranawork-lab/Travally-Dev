@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,7 +9,10 @@ import {
   Search,
   PanelLeftClose,
   MessageSquare,
-  X
+  X,
+  Trash2,
+  Check,
+  Loader2,
 } from "lucide-react";
 import { formatTimeAgo } from "@/lib/utils";
 import { decryptChatMessage, isE2EEMessage } from "@/lib/crypto";
@@ -57,6 +60,74 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = ({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState<boolean>(true);
   const [mounted, setMounted] = useState<boolean>(false);
+  const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didLongPressRef = useRef(false);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isSelectionMode = selectedChatIds.size > 0;
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const toggleSelectChat = (id: string) => {
+    setSelectedChatIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    const ids = Array.from(selectedChatIds);
+    if (ids.length === 0) return;
+    if (
+      !confirm(
+        `Delete ${ids.length} selected ${ids.length === 1 ? "chat" : "chats"}? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    setIsDeletingSelected(true);
+    try {
+      const results = await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/chats/${id}?mode=delete`, { method: "DELETE" }).then((r) => ({
+            id,
+            ok: r.ok,
+          }))
+        )
+      );
+      const deletedIds = new Set(results.filter((r) => r.ok).map((r) => r.id));
+      if (deletedIds.size > 0) {
+        setConversations((prev) => {
+          const updated = prev.filter((c) => !deletedIds.has(c.id));
+          cachedSidebarConversations = updated;
+          try {
+            sessionStorage.setItem("travally_chats_inbox_cache", JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
+        if (deletedIds.has(activeConversationId)) {
+          router.push("/chats");
+        }
+      }
+      setSelectedChatIds(new Set());
+    } catch (err) {
+      console.error("ChatsSidebar delete selected error:", err);
+      alert("Failed to delete selected chats.");
+    } finally {
+      setIsDeletingSelected(false);
+    }
+  };
 
   const fetchChats = async () => {
     try {
@@ -198,6 +269,38 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = ({
       </div>
 
 
+      {/* Selection Action Bar */}
+      {isSelectionMode && (
+        <div className="px-3 py-2 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedChatIds(new Set())}
+              className="p-1 rounded-full hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+              title="Cancel selection"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+              {selectedChatIds.size} selected
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={isDeletingSelected}
+            onClick={handleDeleteSelected}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white transition disabled:opacity-50 cursor-pointer"
+          >
+            {isDeletingSelected ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Trash2 className="w-3 h-3" />
+            )}
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
+
       {/* Conversations List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1 scrollbar-thin">
         {loading ? (
@@ -250,11 +353,58 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = ({
               ? "bg-orange-100/90 dark:bg-orange-950/60 border-orange-400 dark:border-orange-700 shadow-xs"
               : "bg-orange-50/75 dark:bg-orange-950/25 border-orange-200/70 dark:border-orange-900/40 hover:bg-orange-100/70 dark:hover:bg-orange-950/40 hover:border-orange-300";
 
+            const isSelected = selectedChatIds.has(conv.id);
+
             return (
               <button
                 key={conv.id}
                 type="button"
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button !== 0) return;
+                  didLongPressRef.current = false;
+                  pointerStartRef.current = { x: e.clientX, y: e.clientY };
+                  clearLongPress();
+                  longPressTimerRef.current = setTimeout(() => {
+                    didLongPressRef.current = true;
+                    setSelectedChatIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(conv.id);
+                      return next;
+                    });
+                    if (typeof navigator !== "undefined" && navigator.vibrate) {
+                      navigator.vibrate(25);
+                    }
+                  }, 450);
+                }}
+                onPointerMove={(e) => {
+                  if (!pointerStartRef.current) return;
+                  const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+                  const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+                  if (dx > 10 || dy > 10) {
+                    clearLongPress();
+                  }
+                }}
+                onPointerUp={clearLongPress}
+                onPointerCancel={clearLongPress}
+                onPointerLeave={clearLongPress}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  clearLongPress();
+                  setSelectedChatIds((prev) => {
+                    const next = new Set(prev);
+                    next.add(conv.id);
+                    return next;
+                  });
+                }}
                 onClick={() => {
+                  if (didLongPressRef.current) {
+                    didLongPressRef.current = false;
+                    return;
+                  }
+                  if (isSelectionMode) {
+                    toggleSelectChat(conv.id);
+                    return;
+                  }
                   if (conv.id !== activeConversationId) {
                     router.push(`/chats/${conv.id}`);
                   }
@@ -262,8 +412,23 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = ({
                     onCloseMobileDrawer();
                   }
                 }}
-                className={`w-full text-left p-2.5 rounded-2xl transition-all flex items-center gap-2.5 border ${cardBg}`}
+                className={`w-full text-left p-2.5 rounded-2xl transition-all flex items-center gap-2.5 border select-none ${
+                  isSelected
+                    ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 dark:border-emerald-500 ring-2 ring-emerald-500/20"
+                    : cardBg
+                }`}
               >
+                {isSelectionMode && (
+                  <div
+                    className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                      isSelected
+                        ? "bg-emerald-600 border-emerald-600 text-white"
+                        : "border-slate-300 dark:border-slate-600 bg-white dark:bg-[#111815]"
+                    }`}
+                  >
+                    {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                  </div>
+                )}
                 {/* Room Avatar */}
                 {isDirect ? (
                   <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-white text-xs font-black shadow-xs">
@@ -313,7 +478,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
-                    <span className={`truncate ${conv.unreadCount > 0 ? "font-semibold text-slate-800 dark:text-slate-200" : ""}`}>
+                    <span className={`truncate ${conv.unreadCount > 0 ? "font-medium" : ""}`}>
                       {!isDirect && senderDisplayName ? `${senderDisplayName}: ` : ""}
                       {snippet}
                     </span>

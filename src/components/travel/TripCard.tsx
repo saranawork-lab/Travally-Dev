@@ -73,13 +73,37 @@ export const TripCard: React.FC<TripCardProps> = ({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [localPending, setLocalPending] = useState<boolean | null>(null);
+  const [localRequestId, setLocalRequestId] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const isOrganizer =
     currentUser?.id && trip.organizer?.id ? currentUser.id === trip.organizer.id : false;
   const userRequest =
     trip.requests && trip.requests.length > 0 ? trip.requests[0] : null;
   const isAccepted = userRequest?.status === "ACCEPTED";
-  const isPending = userRequest?.status === "PENDING";
+  const isPending =
+    localPending !== null ? localPending : userRequest?.status === "PENDING";
+  const pendingRequestId = localRequestId || userRequest?.id;
+
+  const handleCancelRequest = async () => {
+    if (!pendingRequestId || isCancelling) return;
+    setIsCancelling(true);
+    try {
+      const res = await fetch(`/api/requests/${pendingRequestId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setLocalPending(false);
+        setLocalRequestId(null);
+        if (onRefresh) onRefresh();
+      }
+    } catch (err) {
+      console.error("Failed to cancel request:", err);
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   const maxGroup = trip.groupSizeMax || 1;
   const currentAccepted = trip.currentAcceptedCount || 0;
@@ -318,9 +342,21 @@ export const TripCard: React.FC<TripCardProps> = ({
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
             ) : isPending ? (
-              <span className="flex-1 py-2.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 text-xs font-bold text-center border border-orange-200 dark:border-orange-800/50">
-                Request Pending
-              </span>
+              <div className="flex-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200 dark:border-orange-800/50">
+                <span className="text-xs font-bold text-orange-700 dark:text-orange-300">
+                  Request Sent
+                </span>
+                {pendingRequestId && (
+                  <button
+                    type="button"
+                    disabled={isCancelling}
+                    onClick={handleCancelRequest}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-orange-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-orange-200/80 dark:border-orange-700/60 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isCancelling ? "Cancelling..." : "Cancel"}
+                  </button>
+                )}
+              </div>
             ) : isFull ? (
               <button
                 disabled
@@ -354,7 +390,9 @@ export const TripCard: React.FC<TripCardProps> = ({
           targetId={trip.id}
           title={trip.destination}
           organizerName={hostName}
-          onSuccess={() => {
+          onSuccess={(requestId) => {
+            setLocalPending(true);
+            if (requestId) setLocalRequestId(requestId);
             if (onRefresh) onRefresh();
           }}
         />

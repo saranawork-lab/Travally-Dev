@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useAuth } from "@/context/AuthContext";
 import {
   Camera,
   Heart,
@@ -40,6 +41,7 @@ interface UserInstantsSectionProps {
 }
 
 export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSectionProps) {
+  const { currentUser } = useAuth();
   const [instants, setInstants] = useState<InstantItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeItem, setActiveItem] = useState<InstantItem | null>(null);
@@ -61,27 +63,51 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
   // Double tap to like states
   const [doubleTapHeartId, setDoubleTapHeartId] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
+  const clickTimerRef = useRef<{ id: string; timer: any } | null>(null);
 
   const handleDoubleTap = (e: React.MouseEvent | React.TouchEvent, item: InstantItem) => {
-    e.stopPropagation();
+    if (e?.stopPropagation) e.stopPropagation();
     setDoubleTapHeartId(item.id);
     setTimeout(() => {
       setDoubleTapHeartId((curr) => (curr === item.id ? null : curr));
     }, 900);
 
-    const hasLiked = item.likes?.includes(userId);
+    const hasLiked = currentUser && Array.isArray(item.likes) ? item.likes.includes(currentUser.id) : false;
     if (!hasLiked) {
-      handleToggleLike(e as any, item);
+      handleToggleLike({ stopPropagation: () => {} } as any, item);
     }
   };
 
-  const handleCardTouchOrClick = (item: InstantItem) => {
+  const handleImageClick = (e: React.MouseEvent, item: InstantItem) => {
+    e.stopPropagation();
     const now = Date.now();
     if (lastTapRef.current && lastTapRef.current.id === item.id && now - lastTapRef.current.time < 350) {
-      handleDoubleTap({ stopPropagation: () => {} } as any, item);
+      if (clickTimerRef.current?.timer) {
+        clearTimeout(clickTimerRef.current.timer);
+        clickTimerRef.current = null;
+      }
+      handleDoubleTap(e, item);
       lastTapRef.current = null;
     } else {
       lastTapRef.current = { id: item.id, time: now };
+      if (clickTimerRef.current?.timer) clearTimeout(clickTimerRef.current.timer);
+      const timer = setTimeout(() => {
+        setActiveItem(item);
+        clickTimerRef.current = null;
+      }, 250);
+      clickTimerRef.current = { id: item.id, timer };
+    }
+  };
+
+  const handleImageTouchEnd = (e: React.TouchEvent, item: InstantItem) => {
+    const now = Date.now();
+    if (lastTapRef.current && lastTapRef.current.id === item.id && now - lastTapRef.current.time < 350) {
+      if (clickTimerRef.current?.timer) {
+        clearTimeout(clickTimerRef.current.timer);
+        clickTimerRef.current = null;
+      }
+      handleDoubleTap(e, item);
+      lastTapRef.current = null;
     }
   };
 
@@ -237,6 +263,22 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
 
   const handleToggleLike = async (e: React.MouseEvent, item: InstantItem) => {
     e.stopPropagation();
+    if (!currentUser) return;
+    const currentUserId = currentUser.id;
+    const isCurrentlyLiked = Array.isArray(item.likes) && item.likes.includes(currentUserId);
+    const updatedLikes = isCurrentlyLiked
+      ? (item.likes || []).filter(uid => uid !== currentUserId)
+      : [...(item.likes || []), currentUserId];
+    const updatedCount = isCurrentlyLiked ? Math.max(0, item.likesCount - 1) : item.likesCount + 1;
+
+    // Optimistic immediate update
+    setInstants(prev =>
+      prev.map(i => (i.id === item.id ? { ...i, likesCount: updatedCount, likes: updatedLikes } : i))
+    );
+    if (activeItem?.id === item.id) {
+      setActiveItem(prev => (prev ? { ...prev, likesCount: updatedCount, likes: updatedLikes } : null));
+    }
+
     try {
       const res = await fetch("/api/home/instants", {
         method: "PATCH",
@@ -253,7 +295,7 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
         }
       }
     } catch (err) {
-      console.error(err);
+      console.error("Failed to toggle like:", err);
     }
   };
 
@@ -319,7 +361,7 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
         /* Feed-style Cards (Parity with Home Posts Feed) */
         <div className="space-y-4">
           {instants.map(item => {
-            const hasLiked = item.likes?.includes(userId);
+            const hasLiked = currentUser && Array.isArray(item.likes) ? item.likes.includes(currentUser.id) : false;
             return (
               <article
                 key={item.id}
@@ -420,7 +462,8 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
                   {/* Photo if attached */}
                   {item.imageUrl && (
                     <div
-                      onClick={() => setActiveItem(item)}
+                      onClick={(e) => handleImageClick(e, item)}
+                      onTouchEnd={(e) => handleImageTouchEnd(e, item)}
                       className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-emerald-950/80 bg-slate-100 dark:bg-slate-900 group/img cursor-pointer select-none"
                     >
                       <img
@@ -520,13 +563,22 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={e => handleToggleLike(e, activeItem)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs hover:bg-rose-100 transition"
-                  >
-                    <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
-                    <span>{activeItem.likesCount || 0}</span>
-                  </button>
+                  {(() => {
+                    const modalHasLiked = currentUser && Array.isArray(activeItem.likes) ? activeItem.likes.includes(currentUser.id) : false;
+                    return (
+                      <button
+                        onClick={e => handleToggleLike(e, activeItem)}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition active:scale-95 font-bold text-xs ${
+                          modalHasLiked
+                            ? "bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-300 dark:border-rose-800 shadow-xs"
+                            : "bg-slate-50 dark:bg-[#16201b] text-slate-600 dark:text-slate-400 border-slate-200/80 dark:border-emerald-950/80 hover:border-rose-300 hover:text-rose-600"
+                        }`}
+                      >
+                        <Heart className={`w-4 h-4 transition-transform ${modalHasLiked ? "fill-rose-500 text-rose-500 scale-110" : ""}`} />
+                        <span>{activeItem.likesCount || 0}</span>
+                      </button>
+                    );
+                  })()}
 
                   {/* Three dots menu in viewer modal */}
                   {isOwn && (

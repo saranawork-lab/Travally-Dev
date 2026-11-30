@@ -10,7 +10,7 @@ interface JoinRequestModalProps {
   targetId: string;
   title: string;
   organizerName: string;
-  onSuccess: () => void;
+  onSuccess: (requestId?: string) => void;
 }
 
 export const JoinRequestModal: React.FC<JoinRequestModalProps> = ({
@@ -58,10 +58,15 @@ export const JoinRequestModal: React.FC<JoinRequestModalProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
+        if (typeof data.error === "string" && data.error.toLowerCase().includes("already have a pending request")) {
+          onSuccess();
+          onClose();
+          return;
+        }
         throw new Error(data.error || "Failed to submit request");
       }
 
-      onSuccess();
+      onSuccess(data?.request?.id);
       onClose();
     } catch (err: any) {
       setError(err.message || "An error occurred");

@@ -54,12 +54,6 @@ export default function PrivacyPolicyPage() {
               >
                 Safety Center
               </Link>
-              <Link
-                href="/login"
-                className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                Log In
-              </Link>
             </div>
           </div>
         </div>

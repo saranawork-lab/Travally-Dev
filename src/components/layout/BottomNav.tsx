@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -40,10 +40,8 @@ export default function BottomNav({ initialUser }: BottomNavProps) {
   const { currentUser } = useAuth();
   const { t } = useLanguage();
   const { unreadChatsCount, pendingRequestsCount, totalUnreadMessages } = useBadges();
-  const [pillStyle, setPillStyle] = useState({ left: 0, width: 0, opacity: 0 });
   const [mounted, setMounted] = useState(false);
   const [optimisticActiveId, setOptimisticActiveId] = useState<string | null>(null);
-  const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -85,45 +83,6 @@ export default function BottomNav({ initialUser }: BottomNavProps) {
   useEffect(() => {
     setOptimisticActiveId(null);
   }, [pathname]);
-
-  const updatePill = useCallback(() => {
-    if (!navRef.current) return;
-    const activeEl = navRef.current.querySelector('[data-active="true"]') as HTMLElement;
-    if (activeEl) {
-      setPillStyle({
-        left: activeEl.offsetLeft,
-        width: activeEl.offsetWidth,
-        opacity: 1,
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    updatePill();
-
-    const raf1 = requestAnimationFrame(updatePill);
-    const t1 = setTimeout(updatePill, 40);
-    const t2 = setTimeout(updatePill, 120);
-    const t3 = setTimeout(updatePill, 200);
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined" && navRef.current) {
-      ro = new ResizeObserver(() => {
-        updatePill();
-      });
-      ro.observe(navRef.current);
-      const activeEl = navRef.current.querySelector('[data-active="true"]');
-      if (activeEl) ro.observe(activeEl);
-    }
-
-    return () => {
-      cancelAnimationFrame(raf1);
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      if (ro) ro.disconnect();
-    };
-  }, [activeId, updatePill]);
 
   // 1. NEVER render bottom dock when not logged in
   if (!currentUser) return null;
@@ -216,19 +175,7 @@ export default function BottomNav({ initialUser }: BottomNavProps) {
         </svg>
 
         {/* 100% Circular pill container (rounded-full) */}
-        <div ref={navRef} className="pointer-events-auto relative w-full h-[50px] sm:h-[52px] rounded-full bg-white/95 dark:bg-[#0c1410]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-emerald-800/60 shadow-[0_12px_36px_rgba(0,0,0,0.12),0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65),0_0_0_1px_rgba(16,185,129,0.25)] px-1 py-1 flex items-center justify-between gap-0.5">
-          <div 
-            className="absolute top-1 bottom-1 rounded-full transition-all duration-200 ease-out z-0 pointer-events-none"
-            style={{
-              left: `${pillStyle.left}px`,
-              width: `${pillStyle.width}px`,
-              opacity: pillStyle.opacity,
-              background: "linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(20, 184, 166, 0.08))",
-              border: "1px solid rgba(16, 185, 129, 0.35)",
-              boxShadow: "0 2px 10px rgba(16, 185, 129, 0.12)"
-            }}
-          />
-          
+        <div className="pointer-events-auto relative w-full h-[50px] sm:h-[52px] rounded-full bg-white/95 dark:bg-[#0c1410]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-emerald-800/60 shadow-[0_12px_36px_rgba(0,0,0,0.12),0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65),0_0_0_1px_rgba(16,185,129,0.25)] px-1 py-1 flex items-center justify-between gap-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isProfileItem = item.id === "profile";
@@ -281,7 +228,7 @@ export default function BottomNav({ initialUser }: BottomNavProps) {
               </>
             );
 
-            const baseClasses = `relative z-10 flex items-center justify-center h-full rounded-full select-none transition-all duration-200 active:scale-95 ${isActive ? "px-3 sm:px-3.5 shrink-0" : "flex-1"}`;
+            const baseClasses = `relative z-10 flex items-center justify-center h-full rounded-full select-none transition-colors duration-150 active:scale-95 ${isActive ? "px-3 sm:px-3.5 shrink-0" : "flex-1 border border-transparent"}`;
 
             return (
               <Link
@@ -294,6 +241,15 @@ export default function BottomNav({ initialUser }: BottomNavProps) {
                 prefetch={true}
                 scroll={false}
                 className={baseClasses}
+                style={
+                  isActive
+                    ? {
+                        background: "linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(20, 184, 166, 0.08))",
+                        border: "1px solid rgba(16, 185, 129, 0.35)",
+                        boxShadow: "0 2px 10px rgba(16, 185, 129, 0.12)",
+                      }
+                    : undefined
+                }
                 title={item.label}
               >
                 {content}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -11,6 +11,10 @@ import {
   Search,
   ChevronRight,
   Inbox,
+  Trash2,
+  X,
+  Check,
+  Loader2,
 } from "lucide-react";
 import { formatTimeAgo } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -60,6 +64,71 @@ function ChatsContent() {
   const [loading, setLoading] = useState<boolean>(() => {
     return !(cachedInboxConversations && cachedInboxConversations.length > 0);
   });
+  const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didLongPressRef = useRef(false);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isSelectionMode = selectedChatIds.size > 0;
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const toggleSelectChat = (id: string) => {
+    setSelectedChatIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    const ids = Array.from(selectedChatIds);
+    if (ids.length === 0) return;
+    if (
+      !confirm(
+        `Delete ${ids.length} selected ${ids.length === 1 ? "chat" : "chats"}? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    setIsDeletingSelected(true);
+    try {
+      const results = await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/chats/${id}?mode=delete`, { method: "DELETE" }).then((r) => ({
+            id,
+            ok: r.ok,
+          }))
+        )
+      );
+      const deletedIds = new Set(results.filter((r) => r.ok).map((r) => r.id));
+      if (deletedIds.size > 0) {
+        setConversations((prev) => {
+          const updated = prev.filter((c) => !deletedIds.has(c.id));
+          cachedInboxConversations = updated;
+          try {
+            sessionStorage.setItem("travally_chats_inbox_cache", JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
+      }
+      setSelectedChatIds(new Set());
+    } catch (err) {
+      console.error("Error deleting selected chats:", err);
+      alert("Failed to delete selected chats.");
+    } finally {
+      setIsDeletingSelected(false);
+    }
+  };
 
   // On mount, hydrate from sessionStorage if module cache is empty
   useEffect(() => {
@@ -211,6 +280,52 @@ function ChatsContent() {
         </div>
 
         <div className={activeMainTab === "chats" ? "block" : "hidden"}>
+          {isSelectionMode && (
+            <div className="mb-3 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChatIds(new Set())}
+                  className="p-1 rounded-full hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                  title="Cancel selection"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <span className="text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                  {selectedChatIds.size} selected
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedChatIds.size === filtered.length) {
+                      setSelectedChatIds(new Set());
+                    } else {
+                      setSelectedChatIds(new Set(filtered.map((c) => c.id)));
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition cursor-pointer"
+                >
+                  {selectedChatIds.size === filtered.length ? "Deselect all" : "Select all"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingSelected}
+                  onClick={handleDeleteSelected}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                >
+                  {isDeletingSelected ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Delete</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading && conversations.length === 0 ? (
             <div className="space-y-2">
               {[1, 2, 3].map((i) => (
@@ -278,12 +393,77 @@ function ChatsContent() {
                   ? "group-hover:text-emerald-700 dark:group-hover:text-emerald-300"
                   : "group-hover:text-orange-700 dark:group-hover:text-orange-300";
 
+                const isSelected = selectedChatIds.has(conv.id);
+
                 return (
                   <Link
                     key={conv.id}
                     href={`/chats/${conv.id}`}
-                    className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition-all shadow-xs ${cardBackground}`}
+                    onPointerDown={(e) => {
+                      if (e.pointerType === "mouse" && e.button !== 0) return;
+                      didLongPressRef.current = false;
+                      pointerStartRef.current = { x: e.clientX, y: e.clientY };
+                      clearLongPress();
+                      longPressTimerRef.current = setTimeout(() => {
+                        didLongPressRef.current = true;
+                        setSelectedChatIds((prev) => {
+                          const next = new Set(prev);
+                          next.add(conv.id);
+                          return next;
+                        });
+                        if (typeof navigator !== "undefined" && navigator.vibrate) {
+                          navigator.vibrate(25);
+                        }
+                      }, 450);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!pointerStartRef.current) return;
+                      const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+                      const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+                      if (dx > 10 || dy > 10) {
+                        clearLongPress();
+                      }
+                    }}
+                    onPointerUp={clearLongPress}
+                    onPointerCancel={clearLongPress}
+                    onPointerLeave={clearLongPress}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      clearLongPress();
+                      setSelectedChatIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(conv.id);
+                        return next;
+                      });
+                    }}
+                    onClick={(e) => {
+                      if (didLongPressRef.current) {
+                        e.preventDefault();
+                        didLongPressRef.current = false;
+                        return;
+                      }
+                      if (isSelectionMode) {
+                        e.preventDefault();
+                        toggleSelectChat(conv.id);
+                      }
+                    }}
+                    className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition-all shadow-xs select-none ${
+                      isSelected
+                        ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 dark:border-emerald-500 ring-2 ring-emerald-500/20"
+                        : cardBackground
+                    }`}
                   >
+                    {isSelectionMode && (
+                      <div
+                        className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                          isSelected
+                            ? "bg-emerald-600 border-emerald-600 text-white"
+                            : "border-slate-300 dark:border-slate-600 bg-white dark:bg-[#111815]"
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                      </div>
+                    )}
                     {/* Room Avatar */}
                     {isDirect ? (
                       avatarUrl ? (
@@ -336,10 +516,8 @@ function ChatsContent() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 min-w-0">
-                        <p className={`text-xs truncate ${
-                          hasUnread
-                            ? "font-semibold text-slate-800 dark:text-slate-200"
-                            : "text-slate-500 dark:text-slate-400"
+                        <p className={`text-xs truncate text-slate-500 dark:text-slate-400 ${
+                          hasUnread ? "font-medium" : ""
                         }`}>
                           {!isDirect && senderDisplayName ? `${senderDisplayName}: ` : ""}{snippet}
                         </p>

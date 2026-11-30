@@ -3079,6 +3079,11 @@ export default function ActiveChatPage() {
                           waveform={parsed.mediaData.waveform}
                           isMe={isMe}
                           isTravel={isTravel}
+                          avatarUrl={
+                            isMe
+                              ? currentUser?.avatarUrl || msg.sender?.profile?.avatarUrl
+                              : msg.sender?.profile?.avatarUrl || conversation?.otherUser?.avatarUrl
+                          }
                           footerRight={
                             <div
                               className={`inline-flex items-center gap-0.5 shrink-0 select-none ${
@@ -3372,15 +3377,18 @@ export default function ActiveChatPage() {
                           <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 text-emerald-700 border border-emerald-300/80 flex items-center justify-center shrink-0 shadow-xs">
                             <Compass className="w-3.5 h-3.5" />
                           </div>
-                          <div className="min-w-0 flex-1 leading-tight space-y-1">
-                            <strong className="block text-[11.5px] font-bold truncate text-slate-900 dark:text-white">
+                          <div className="min-w-0 flex-1 leading-tight space-y-1 text-left flex flex-col items-start">
+                            <strong className="block w-full text-[11.5px] font-bold truncate text-slate-900 dark:text-white text-left">
                               {parsed.mediaData.title}
                             </strong>
                             {(() => {
                               const rawDates = String(parsed.mediaData.dates || "");
                               const daysMatch = rawDates.match(/(\d+)\s*days?/i);
                               const daysNum = daysMatch ? parseInt(daysMatch[1], 10) : 0;
-                              const cleanDateRange = rawDates.replace(/\s*[•·-]\s*\d+\s*days?/i, "").trim();
+                              const cleanDateRange = rawDates
+                                .replace(/\s*[•·-]\s*\d+\s*days?/i, "")
+                                .replace(/,\s*(\d{4})(\s*[–-]\s*.*,\s*\1)/, "$2")
+                                .trim();
 
                               const rawBudget = String(parsed.mediaData.budget || "");
                               const compactBudget = rawBudget
@@ -3393,13 +3401,13 @@ export default function ActiveChatPage() {
                                   return `₹${n}`;
                                 })
                                 .replace(/\s*[–-]\s*₹/g, "–")
-                                .replace(/\s*per\s+traveler/i, "/pp")
-                                .replace(/\s*per\s+person/i, "/pp")
+                                .replace(/\s*per\s+traveler/i, " per person")
+                                .replace(/\s*per\s+person/i, " per person")
                                 .trim();
 
                               return (
                                 <>
-                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                  <div className="flex items-center justify-start gap-1.5 flex-wrap w-full text-left">
                                     <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
                                       {cleanDateRange}
                                     </span>
@@ -3427,7 +3435,7 @@ export default function ActiveChatPage() {
                                     )}
                                   </div>
                                   {compactBudget && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md bg-emerald-500/10 dark:bg-emerald-500/15 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    <span className="inline-flex items-center text-[10px] font-bold text-emerald-700 dark:text-emerald-300 text-left">
                                       <span>{compactBudget}</span>
                                     </span>
                                   )}

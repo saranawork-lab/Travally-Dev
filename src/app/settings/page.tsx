@@ -34,7 +34,6 @@ import {
   Info,
   UserX,
   Heart,
-  Download,
   AlertTriangle,
   KeyRound,
   CircleUserRound,
@@ -240,6 +239,7 @@ export default function SettingsPage() {
   const [editDrinkingHabit, setEditDrinkingHabit] = useState("NON_DRINKER");
   const [editDietaryPreference, setEditDietaryPreference] = useState("ANY");
   const [editShowLifestylePublic, setEditShowLifestylePublic] = useState(true);
+  const [showLifestyleInfo, setShowLifestyleInfo] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Password change
@@ -253,7 +253,7 @@ export default function SettingsPage() {
   const [blockedLoading, setBlockedLoading] = useState(false);
 
   // Data export
-  const [exporting, setExporting] = useState(false);
+  const [showStorageDropdown, setShowStorageDropdown] = useState(false);
 
   // Load saved settings from localStorage
   useEffect(() => {
@@ -434,38 +434,48 @@ export default function SettingsPage() {
     } catch { showToast("Network error", "error"); }
   };
 
-  // Export data
-  const handleExportData = async () => {
-    setExporting(true);
-    try {
-      const res = await fetch("/api/profile");
-      if (res.ok) {
-        const data = await res.json();
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `travally-data-${new Date().toISOString().split("T")[0]}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast("Data downloaded!");
-      } else showToast("Failed to export", "error");
-    } catch { showToast("Export failed", "error"); }
-    setExporting(false);
+  const formatBytes = (bytes: number): string => {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${bytes} bytes`;
+  };
+
+  const getStorageBreakdown = () => {
+    if (typeof window === "undefined") {
+      return { total: 0, chats: 0, posts: 0, other: 0 };
+    }
+    let chats = 0;
+    let posts = 0;
+    let other = 0;
+    const tally = (storage: Storage) => {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (!key) continue;
+        const size = (storage.getItem(key) || "").length;
+        const k = key.toLowerCase();
+        if (k.includes("chat") || k.includes("pinned") || k.includes("call")) {
+          chats += size;
+        } else if (
+          k.includes("instant") ||
+          k.includes("post") ||
+          k.includes("discover") ||
+          k.includes("find_me") ||
+          k.includes("travel") ||
+          k.includes("activity")
+        ) {
+          posts += size;
+        } else {
+          other += size;
+        }
+      }
+    };
+    tally(localStorage);
+    tally(sessionStorage);
+    return { total: chats + posts + other, chats, posts, other };
   };
 
   // Storage usage
-  const getStorageUsage = (): string => {
-    if (typeof window === "undefined") return "0 KB";
-    let total = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key) total += (localStorage.getItem(key) || "").length;
-    }
-    return total > 1024 ? `${(total / 1024).toFixed(1)} KB` : `${total} bytes`;
-  };
+  const getStorageUsage = (): string => formatBytes(getStorageBreakdown().total);
 
   // Clear all cache
   const handleClearCache = () => {
@@ -563,7 +573,7 @@ export default function SettingsPage() {
           </h2>
           <p className="text-[11px] sm:text-xs text-slate-500 truncate">{currentUser?.email}</p>
           <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-            {userBadge.tier} · Member since {joinDate}
+            Member since {joinDate}
           </p>
         </div>
         <ChevronRight className="w-5 h-5 text-slate-300 dark:text-slate-600 group-hover:text-emerald-500 transition-colors shrink-0" />
@@ -776,21 +786,35 @@ export default function SettingsPage() {
               </div>
 
               {/* Privacy option: Visible to others or not */}
-              <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-dark-card border border-slate-200/80 dark:border-dark-border cursor-pointer mt-2">
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                    Show Lifestyle Badges on Public Profile
-                  </span>
-                  <span className="text-[10px] text-slate-500 block leading-relaxed">
-                    When enabled, other travelers visiting your profile can view your lifestyle badges (drinking, smoking, diet). When disabled, only you can see them.
-                  </span>
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-dark-card border border-slate-200/80 dark:border-dark-border mt-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Show Lifestyle Badges on Public Profile
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowLifestyleInfo((prev) => !prev)}
+                      className="p-0.5 rounded-full text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                      aria-label="About lifestyle badges visibility"
+                      aria-expanded={showLifestyleInfo}
+                      title="More info"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {showLifestyleInfo && (
+                    <span className="text-[10px] text-slate-500 block leading-relaxed mt-1 animate-in fade-in duration-150">
+                      When enabled, other travelers visiting your profile can view your lifestyle badges (drinking, smoking, diet). When disabled, only you can see them.
+                    </span>
+                  )}
                 </div>
                 <ToggleSwitch
                   checked={editShowLifestylePublic}
                   onChange={setEditShowLifestylePublic}
                   color="bg-emerald-500"
                 />
-              </label>
+              </div>
             </div>
 
             <div className="pt-2 flex justify-end">
@@ -1061,16 +1085,43 @@ export default function SettingsPage() {
           label={t.storageUsage}
           sublabel={`Local cache: ${getStorageUsage()}`}
           iconBg="bg-sky-100/70 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border-sky-200/50 dark:border-sky-800/40"
-          trailing={<span className="text-[10px] font-bold text-sky-600">{getStorageUsage()}</span>}
-          onClick={() => {}}
+          trailing={
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-sky-600">{getStorageUsage()}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                  showStorageDropdown ? "rotate-180" : ""
+                }`}
+              />
+            </div>
+          }
+          onClick={() => setShowStorageDropdown((prev) => !prev)}
         />
-        <SettingsRow
-          icon={<Download className="w-4 h-4" />}
-          label={exporting ? "Downloading..." : t.downloadData}
-          sublabel="Export your profile and activities as JSON"
-          iconBg="bg-indigo-100/70 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border-indigo-200/50 dark:border-indigo-800/40"
-          onClick={handleExportData}
-        />
+        {showStorageDropdown && (() => {
+          const breakdown = getStorageBreakdown();
+          return (
+            <div className="mx-3 mb-2 p-3 rounded-xl bg-slate-50/90 dark:bg-[#141f1a] border border-slate-200/70 dark:border-emerald-950/60 space-y-2 text-xs animate-in fade-in duration-150">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">Chats occupied</span>
+                <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                  {formatBytes(breakdown.chats)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">Posts occupied</span>
+                <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                  {formatBytes(breakdown.posts)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70 dark:border-emerald-950/50 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400">App settings &amp; other</span>
+                <span className="font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                  {formatBytes(breakdown.other)}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
         <SettingsRow
           icon={<Trash2 className="w-4 h-4" />}
           label={t.clearCache}

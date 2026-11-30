@@ -26,10 +26,11 @@ export async function GET(req: NextRequest) {
 
     const currentUser = await getCurrentUser();
 
-    // Check fast in-memory cache for default feed queries
+    // Check fast in-memory cache only for anonymous default feed queries
+    // so logged-in users always see fresh request/join status
     const isDefaultQuery = !search && !destination && (!style || style === "ALL") && (!status || status === "OPEN") && !organizerId;
     const cacheKey = `${currentUser?.id || "anon"}_default`;
-    if (isDefaultQuery) {
+    if (isDefaultQuery && !currentUser) {
       const cached = travelFeedCache.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
         const res = NextResponse.json(cached.data);

@@ -1292,8 +1292,8 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                       Why is verification required?
                     </h3>
                     <p className="text-xs text-emerald-900/80 dark:text-emerald-300/80 mt-1 leading-relaxed">
-                      To keep Travally authentic and safe for all members, hosting community activities, group travel
-                      expeditions, cause initiatives, and clue drops requires a one-time identity verification.
+                      To keep Travally safe and authentic, hosting activities, travel expeditions, causes, and clue drops
+                      requires a one-time verification.
                     </p>
                   </div>
                 </div>
@@ -1328,9 +1328,8 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   <span>Privacy & Biometric Data Disclosure</span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Your identity evidence is processed through secure TLS encryption and compared against your live selfie.
-                  Personal document numbers and biometric templates are not published, shared with third parties, or
-                  retained indefinitely.
+                  Your ID is encrypted over TLS and matched to your live selfie. Document numbers and biometric data are
+                  never published, shared, or kept long-term.
                 </p>
                 <label className="flex items-start gap-2.5 pt-1.5 cursor-pointer select-none">
                   <input
@@ -1464,7 +1463,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -8, scale: 0.98 }}
                         transition={{ duration: 0.15 }}
-                        className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white/95 dark:bg-[#141f19]/95 backdrop-blur-xl border border-slate-200 dark:border-emerald-950/90 rounded-2xl shadow-2xl p-1 space-y-0.5 overflow-hidden"
+                        className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white/95 dark:bg-[#141f19]/95 backdrop-blur-xl border border-slate-200 dark:border-emerald-950/90 rounded-2xl shadow-2xl p-1 space-y-0 overflow-hidden"
                       >
                         {DOCUMENT_OPTIONS.map((doc) => {
                           const isSelected = documentType === doc.id;
@@ -1476,21 +1475,21 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                                 handleSelectDocumentType(doc.id);
                                 setIsDocDropdownOpen(false);
                               }}
-                              className={`w-full flex items-center justify-between py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-xl transition-all cursor-pointer text-left ${
+                              className={`w-full flex items-center justify-between py-1 px-2.5 rounded-xl transition-all cursor-pointer text-left ${
                                 isSelected
                                   ? "bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-950 dark:text-emerald-100 border border-emerald-500/40 shadow-xs"
                                   : "hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-800 dark:text-slate-200 border border-transparent"
                               }`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <div
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                  className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                     isSelected
                                       ? "bg-emerald-500 text-white shadow-xs"
                                       : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
                                   }`}
                                 >
-                                  <CreditCard className="w-3.5 h-3.5" />
+                                  <CreditCard className="w-3 h-3" />
                                 </div>
                                 <div className="flex items-center gap-2 min-w-0">
                                   <span className="text-xs sm:text-sm font-semibold truncate">

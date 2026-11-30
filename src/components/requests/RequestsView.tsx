@@ -18,7 +18,6 @@ import {
   Slash,
   ChevronDown,
   ChevronUp,
-  X,
 } from "lucide-react";
 import { formatTimeAgo, safeJsonParse } from "@/lib/utils";
 import { VerificationBadge } from "@/components/common/VerificationBadge";
@@ -37,9 +36,6 @@ export function RequestsView() {
   const toggleGroup = (id: string) => {
     setExpandedGroups(prev => ({ ...prev, [id]: !prev[id] }));
   };
-
-  // Applicant Profile Modal
-  const [selectedApplicant, setSelectedApplicant] = useState<any>(null);
 
   const fetchRequests = async (isBackground = false) => {
     if (!isBackground && receivedRequests.length === 0 && sentRequests.length === 0) {
@@ -283,17 +279,29 @@ export function RequestsView() {
                             <div className="flex items-center justify-between gap-3">
                               {/* Applicant Profile */}
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 dark:from-emerald-950/80 dark:to-teal-900/60 border border-emerald-300/80 dark:border-emerald-700/60 flex items-center justify-center font-black text-sm text-emerald-800 dark:text-emerald-300 shadow-xs shrink-0">
-                                  {req.applicant?.profile?.displayName?.charAt(0).toUpperCase() || "U"}
-                                </div>
+                                <Link
+                                  href={`/profile/${req.applicantId}?from=/requests`}
+                                  className="w-12 h-12 rounded-full bg-gradient-to-br from-emerald-100 via-teal-50 to-emerald-100 dark:from-emerald-950/80 dark:to-teal-900/60 border border-emerald-300/80 dark:border-emerald-700/60 flex items-center justify-center font-black text-sm text-emerald-800 dark:text-emerald-300 shadow-xs shrink-0 overflow-hidden hover:opacity-85 transition"
+                                >
+                                  {req.applicant?.profile?.avatarUrl ? (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img
+                                      src={req.applicant.profile.avatarUrl}
+                                      alt={req.applicant?.profile?.displayName || "Applicant"}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    req.applicant?.profile?.displayName?.charAt(0).toUpperCase() || "U"
+                                  )}
+                                </Link>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <button
-                                      onClick={() => setSelectedApplicant(req.applicant)}
+                                    <Link
+                                      href={`/profile/${req.applicantId}?from=/requests`}
                                       className="font-bold text-sm text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 transition text-left"
                                     >
                                       {req.applicant?.profile?.displayName || "Applicant"}
-                                    </button>
+                                    </Link>
                                     <VerificationBadge
                                       status={req.applicant?.profile?.verificationStatus || "UNVERIFIED"}
                                       isVerified={req.applicant?.profile?.isVerified}
@@ -332,13 +340,13 @@ export function RequestsView() {
 
                             {/* Actions & Status */}
                             <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-emerald-950/60">
-                              <button
-                                onClick={() => setSelectedApplicant(req.applicant)}
+                              <Link
+                                href={`/profile/${req.applicantId}?from=/requests`}
                                 className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
                               >
                                 <User className="w-3.5 h-3.5" />
                                 <span>Inspect Full Profile</span>
-                              </button>
+                              </Link>
 
                               <div className="flex items-center gap-2 flex-wrap justify-end">
                                 {isPending ? (
@@ -540,75 +548,6 @@ export function RequestsView() {
               );
             })
           )}
-        </div>
-      )}
-
-      {/* Applicant Full Profile Modal */}
-      {selectedApplicant && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in text-left">
-          <div className="w-full max-w-md bg-white dark:bg-[#111815] rounded-3xl shadow-2xl border border-slate-200 dark:border-emerald-950/80 p-6 relative space-y-4">
-            <button
-              onClick={() => setSelectedApplicant(null)}
-              className="absolute top-5 right-5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-3">
-              <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700/60 flex items-center justify-center font-black text-base text-emerald-800 dark:text-emerald-300 ring-2 ring-emerald-500/25 shrink-0 shadow-sm">
-                {selectedApplicant.profile?.displayName?.charAt(0).toUpperCase() || "U"}
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    {selectedApplicant.profile?.displayName}
-                  </h3>
-                  <VerificationBadge
-                    status={selectedApplicant.profile?.verificationStatus || "UNVERIFIED"}
-                    isVerified={selectedApplicant.profile?.isVerified}
-                    hasLinkedin={!!selectedApplicant.profile?.linkedinUrl}
-                  />
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {selectedApplicant.profile?.city || "Explorer"} • {selectedApplicant.profile?.age ? `${selectedApplicant.profile?.age} years old` : ""}
-                </p>
-              </div>
-            </div>
-
-            {selectedApplicant.profile?.bio && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#16201b] text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                <span className="font-bold text-slate-900 dark:text-white block mb-1">Bio</span>
-                {selectedApplicant.profile.bio}
-              </div>
-            )}
-
-            {selectedApplicant.profile?.interests && (
-              <div>
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                  Passions & Interests
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {safeJsonParse<string[]>(selectedApplicant.profile.interests, []).map((t, i) => (
-                    <span
-                      key={i}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-medium"
-                    >
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="pt-2 flex justify-end">
-              <button
-                onClick={() => setSelectedApplicant(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-[#16201b] hover:bg-slate-200 transition"
-              >
-                Close
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

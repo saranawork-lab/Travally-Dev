@@ -5,12 +5,9 @@ import { cleanupExpiredConversations, getChatRetentionInfo } from "@/lib/chatRet
 import { getDb } from "@/lib/mongo";
 import { ObjectId } from "mongodb";
 import { decryptChatMessage } from "@/lib/crypto";
+import { userChatsCache, CHATS_CACHE_TTL_MS } from "@/lib/chatsCache";
 
 export const dynamic = "force-dynamic";
-
-// Fast in-memory user chats cache to avoid repeat MongoDB aggregation hits
-const userChatsCache = new Map<string, { data: any; timestamp: number }>();
-const CHATS_CACHE_TTL_MS = 2000; // 2 seconds
 
 export async function GET(req: NextRequest) {
   try {
@@ -122,13 +119,14 @@ export async function GET(req: NextRequest) {
         })
       : [];
 
-    // 4. Fetch DIRECT 1-on-1 conversations from MongoDB
+    // 4. Fetch DIRECT 1-on-1 conversations from MongoDB (excluding ones deleted by this user)
     const mongo = await getDb();
     const directDocs = await mongo
       .collection("Conversation")
       .find({
         type: "DIRECT",
         participantIds: user.id,
+        deletedBy: { $ne: user.id },
       })
       .sort({ updatedAt: -1 })
       .toArray();
@@ -209,8 +207,32 @@ export async function GET(req: NextRequest) {
       (c): c is NonNullable<typeof c> => c !== null
     );
 
-    // Filter group conversations whose parent activity or trip was deleted
+    // Filter group conversations whose parent activity/trip was deleted or hidden by this user
+    let deletedGroupIdSet = new Set<string>();
+    if (conversations.length > 0) {
+      const groupObjectIds = conversations
+        .map((c) => {
+          try {
+            return new ObjectId(c.id);
+          } catch {
+            return null;
+          }
+        })
+        .filter((id): id is ObjectId => id !== null);
+      if (groupObjectIds.length > 0) {
+        const deletedDocs = await mongo
+          .collection("Conversation")
+          .find(
+            { _id: { $in: groupObjectIds }, deletedBy: user.id },
+            { projection: { _id: 1 } }
+          )
+          .toArray();
+        deletedGroupIdSet = new Set(deletedDocs.map((d) => d._id.toString()));
+      }
+    }
+
     const validGroupConversations = conversations.filter((c) => {
+      if (deletedGroupIdSet.has(c.id)) return false;
       if (c.type === "ACTIVITY" && !c.activity) return false;
       if (c.type === "TRAVEL" && !c.travelPlan) return false;
       return true;

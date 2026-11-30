@@ -1075,9 +1075,9 @@ function UnifiedCreateFlowContent({ initialMode = "companion" }: UnifiedCreateFl
         {/* ONE-TIME IDENTITY VERIFICATION GATE (FOR PROTECTED CREATION CATEGORIES) */}
         {/* ══════════════════════════════════════════════════════════════════════════════════ */}
         {mode !== "instant" && !(isVerified && verificationStatus === "VERIFIED") ? (
-          <div className="text-center py-10 px-4 sm:px-6 rounded-3xl border border-dashed border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-4 animate-fade-in my-2">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/30 shadow-xs">
-              <ShieldCheck className="w-8 h-8" />
+          <div className="text-center py-5 px-4 sm:px-6 rounded-3xl border border-dashed border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2.5 animate-fade-in my-2">
+            <div className="w-11 h-11 mx-auto rounded-xl bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/30 shadow-xs">
+              <ShieldCheck className="w-6 h-6" />
             </div>
             <div className="max-w-md mx-auto space-y-1.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/60">

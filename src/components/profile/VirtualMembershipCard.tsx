@@ -74,19 +74,8 @@ export const VirtualMembershipCard: React.FC<VirtualMembershipCardProps> = ({
       })
     : fallbackDate;
 
-  const tierFormatted =
-    membershipTier === "FOUNDING_EXPLORER"
-      ? "FOUNDING EXPLORER"
-      : membershipTier.replace(/_/g, " ").toUpperCase();
-
-  const tierEmoji =
-    membershipTier === "FOUNDING_EXPLORER"
-      ? "🏔️"
-      : membershipTier === "VOYAGER"
-      ? "⛵"
-      : membershipTier === "GLOBETROTTER"
-      ? "🌍"
-      : "🎖️";
+  const tierFormatted = "TRAVALLY MEMBER";
+  const tierEmoji = "🧭";
 
   // Calculate membership duration deterministically after mount to avoid SSR/client mismatch
   const daysSince =

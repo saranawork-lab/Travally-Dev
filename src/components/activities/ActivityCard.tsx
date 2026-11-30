@@ -52,7 +52,33 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
     ? isPastCutoff(activity.date, activity.startTime, activity.cutoffHoursBeforeStart || 0)
     : false;
   const isOrganizer = currentUser?.id && activity.organizer?.id ? currentUser.id === activity.organizer.id : false;
+  const [localPending, setLocalPending] = useState<boolean | null>(null);
+  const [localRequestId, setLocalRequestId] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
   const userRequest = activity.requests && activity.requests.length > 0 ? activity.requests[0] : null;
+  const isAccepted = userRequest?.status === "ACCEPTED";
+  const isPending =
+    localPending !== null ? localPending : userRequest?.status === "PENDING";
+  const pendingRequestId = localRequestId || userRequest?.id;
+
+  const handleCancelRequest = async () => {
+    if (!pendingRequestId || isCancelling) return;
+    setIsCancelling(true);
+    try {
+      const res = await fetch(`/api/requests/${pendingRequestId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setLocalPending(false);
+        setLocalRequestId(null);
+        if (onRefresh) onRefresh();
+      }
+    } catch (err) {
+      console.error("Failed to cancel request:", err);
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   const maxParts = activity.maxParticipants || 1;
   const currentCount = activity.currentAcceptedCount || 0;
@@ -267,7 +293,7 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
               <button disabled className="flex-1 h-12 rounded-[1.25rem] bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-bold text-sm flex items-center justify-center">
                 Host / You
               </button>
-            ) : userRequest ? (
+            ) : isAccepted ? (
               <Link
                 href="/chats"
                 className="flex-1 h-12 rounded-[1.25rem] bg-gradient-to-r from-emerald-100 via-teal-50 to-emerald-100 hover:from-emerald-200 hover:to-teal-100 dark:from-emerald-900/80 dark:via-teal-900/70 dark:to-emerald-900/80 text-emerald-950 dark:text-emerald-100 border border-emerald-300/90 dark:border-emerald-600/70 font-bold text-sm flex items-center justify-between px-4 transition-all shadow-xs"
@@ -277,6 +303,22 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
                   <ChevronRight className="w-3.5 h-3.5" />
                 </div>
               </Link>
+            ) : isPending ? (
+              <div className="flex-1 h-12 rounded-[1.25rem] bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/50 px-3.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  Request Sent
+                </span>
+                {pendingRequestId && (
+                  <button
+                    type="button"
+                    disabled={isCancelling}
+                    onClick={handleCancelRequest}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-emerald-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-emerald-200/80 dark:border-emerald-700/60 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isCancelling ? "Cancelling..." : "Cancel"}
+                  </button>
+                )}
+              </div>
             ) : isCancelled || isFull || isPast ? (
               <button disabled className="flex-1 h-12 rounded-[1.25rem] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 font-bold text-sm flex items-center justify-center">
                 {isCancelled ? 'Cancelled' : isFull ? 'Full' : 'Closed'}
@@ -307,7 +349,9 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
           targetId={activity.id}
           title={activity.title}
           organizerName={hostName}
-          onSuccess={() => {
+          onSuccess={(requestId) => {
+            setLocalPending(true);
+            if (requestId) setLocalRequestId(requestId);
             if (onRefresh) onRefresh();
           }}
         />

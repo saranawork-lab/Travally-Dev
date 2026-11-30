@@ -176,7 +176,7 @@ export async function PUT(req: NextRequest) {
         preferredActivities: preferredActivities !== undefined ? JSON.stringify(preferredActivities) : undefined,
         connectionPreferences: Object.keys(mergedConnPrefs).length > 0 ? JSON.stringify(mergedConnPrefs) : undefined,
         linkedinUrl: linkedinUrl !== undefined ? (linkedinUrl ? linkedinUrl.trim() : null) : undefined,
-        avatarUrl: avatarUrl || undefined,
+        avatarUrl: avatarUrl !== undefined ? (avatarUrl || null) : undefined,
         hideContactDetails: hideContactDetails !== undefined ? hideContactDetails : undefined,
         discoveryVisible: discoveryVisible !== undefined ? discoveryVisible : undefined,
       },

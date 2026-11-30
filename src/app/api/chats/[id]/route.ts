@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { getDb } from "@/lib/mongo";
+import { ObjectId } from "mongodb";
+import { invalidateUserChatsCache } from "@/lib/chatsCache";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +76,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 /**
  * DELETE /api/chats/[id]
- * Clears all messages in the conversation for the chat.
+ * - ?mode=delete : Deletes a DIRECT conversation (and its messages), or hides a group conversation for the current user.
+ * - default      : Clears all messages in the conversation.
  */
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -83,8 +87,45 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     }
 
     const { id: conversationId } = params;
+    const mode = req.nextUrl.searchParams.get("mode");
+    invalidateUserChatsCache(user.id);
 
-    // Delete all messages belonging to this conversation
+    if (mode === "delete") {
+      let convObjectId: ObjectId;
+      try {
+        convObjectId = new ObjectId(conversationId);
+      } catch {
+        return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
+      }
+
+      const mongo = await getDb();
+      const conv = await mongo.collection("Conversation").findOne({ _id: convObjectId });
+      if (!conv) {
+        return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+      }
+
+      if (conv.type === "DIRECT" || (!conv.activityId && !conv.travelPlanId)) {
+        const participants: string[] = Array.isArray(conv.participantIds) ? conv.participantIds : [];
+        if (!participants.includes(user.id) && user.role !== "ADMIN") {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
+
+        await db.message.deleteMany({ where: { conversationId } });
+        await mongo.collection("Conversation").deleteOne({ _id: convObjectId });
+        for (const pid of participants) {
+          invalidateUserChatsCache(pid);
+        }
+      } else {
+        await mongo.collection("Conversation").updateOne(
+          { _id: convObjectId },
+          { $addToSet: { deletedBy: user.id } }
+        );
+      }
+
+      return NextResponse.json({ success: true, deleted: true, message: "Chat deleted successfully" });
+    }
+
+    // Default: Delete all messages belonging to this conversation
     await db.message.deleteMany({
       where: { conversationId },
     });
@@ -92,6 +133,6 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     return NextResponse.json({ success: true, message: "Chat cleared successfully" });
   } catch (error) {
     console.error("DELETE chat error:", error);
-    return NextResponse.json({ error: "Failed to clear chat" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to delete chat" }, { status: 500 });
   }
 }

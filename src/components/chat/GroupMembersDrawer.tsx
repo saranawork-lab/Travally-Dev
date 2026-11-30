@@ -272,7 +272,7 @@ export const GroupMembersDrawer: React.FC<GroupMembersDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="sm:hidden w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-[#1a2620] transition cursor-pointer"
+                    className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-[#1a2620] transition cursor-pointer"
                     aria-label="Go back"
                     title="Go back"
                   >
@@ -293,15 +293,6 @@ export const GroupMembersDrawer: React.FC<GroupMembersDrawerProps> = ({
                 {showAddView ? "Add Participants" : "Group Details & Members"}
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-slate-100 dark:bg-[#18241f] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#203029] transition cursor-pointer"
-              aria-label="Close panel"
-              title="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
           {/* Success / Error Alerts */}

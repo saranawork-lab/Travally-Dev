@@ -22,7 +22,7 @@ import { UserProfileTabs } from "@/components/profile/UserProfileTabs";
 import { useLanguage } from "@/context/LanguageContext";
 
 export default function MyProfilePage() {
-  const { currentUser } = useAuth();
+  const { currentUser, refreshUser } = useAuth();
   const { t } = useLanguage();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -30,6 +30,8 @@ export default function MyProfilePage() {
 
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [confirmRemoveAvatar, setConfirmRemoveAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const [displayName, setDisplayName] = useState("");
@@ -95,16 +97,23 @@ export default function MyProfilePage() {
   };
 
   const handleRemoveAvatar = async () => {
-    setAvatarUrl("");
-    setIsAvatarMenuOpen(false);
+    setRemovingAvatar(true);
     try {
-      await fetch("/api/profile", {
+      const res = await fetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ avatarUrl: null }),
       });
+      if (res.ok) {
+        setAvatarUrl("");
+        setProfile((prev: any) => (prev ? { ...prev, avatarUrl: null } : prev));
+        await refreshUser();
+        setConfirmRemoveAvatar(false);
+      }
     } catch (err) {
       console.error("Failed to remove avatar:", err);
+    } finally {
+      setRemovingAvatar(false);
     }
   };
 
@@ -122,7 +131,7 @@ export default function MyProfilePage() {
   const userRank = currentUser?.joinRank || parseRankFromMembership(profile?.membershipNumber);
   const userBadge = getBadgeForRank(userRank);
   const membershipNum = profile?.membershipNumber || `TRV-${String(userRank).padStart(4, "0")}`;
-  const currentAvatarSrc = avatarUrl || currentUser?.avatarUrl;
+  const currentAvatarSrc = profile ? avatarUrl : (avatarUrl || currentUser?.avatarUrl);
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-28">
@@ -175,10 +184,10 @@ export default function MyProfilePage() {
             <button
               type="button"
               onClick={() => setIsAvatarMenuOpen(!isAvatarMenuOpen)}
-              className="absolute bottom-0 right-0 z-20 w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer border-2 border-white dark:border-[#111815]"
+              className="absolute bottom-0 right-0 z-20 w-[27px] h-[27px] rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer border-2 border-white dark:border-[#111815]"
               title="Edit Profile Photo"
             >
-              <Camera className="w-4 h-4 text-white" />
+              <Camera className="w-3.5 h-3.5 text-white" />
             </button>
 
             {isAvatarMenuOpen && (
@@ -216,9 +225,9 @@ export default function MyProfilePage() {
                         type="button"
                         onClick={() => {
                           setIsAvatarMenuOpen(false);
-                          handleRemoveAvatar();
+                          setConfirmRemoveAvatar(true);
                         }}
-                        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-950/20 text-red-600 transition-colors text-left border-t border-slate-100 dark:border-slate-800"
+                        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-950/20 text-red-600 transition-colors text-left border-t border-slate-100 dark:border-slate-800 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4 text-red-500" />
                         <span className="font-medium">Remove Photo</span>
@@ -328,6 +337,39 @@ export default function MyProfilePage() {
                   totalActivities={0}
                 />
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmRemoveAvatar && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#111815] border border-slate-200 dark:border-emerald-950/80 p-5 shadow-2xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Remove Profile Photo?
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Are you sure you want to remove your display picture?
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={removingAvatar}
+                onClick={() => setConfirmRemoveAvatar(false)}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingAvatar}
+                onClick={handleRemoveAvatar}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white shadow-xs transition cursor-pointer disabled:opacity-60"
+              >
+                {removingAvatar ? "Removing..." : "Remove"}
+              </button>
             </div>
           </div>
         </div>

@@ -18,7 +18,18 @@ interface AppNotification {
   groupedIds?: string[];
 }
 
-const getNotificationTypeConfig = (type: string) => {
+const getNotificationTypeConfig = (type: string, title = "", body = "") => {
+  const isCallNotification = /\b(missed|declined|incoming|voice)\s+(voice\s+)?call\b/i.test(
+    `${title} ${body}`
+  );
+  if (type === "NEW_MESSAGE" && isCallNotification) {
+    return {
+      barColor: "border-l-rose-500",
+      badgeBg: "bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-400",
+      label: "Voice Call",
+    };
+  }
+
   switch (type) {
     case "NEW_MESSAGE":
       return {
@@ -191,7 +202,7 @@ export const NotificationDropdown: React.FC = () => {
               </div>
             ) : (
               notifications.map((n) => {
-                const config = getNotificationTypeConfig(n.type);
+                const config = getNotificationTypeConfig(n.type, n.title, n.body);
                 const notificationContent = (
                   <div className="w-full">
                     <div className="flex items-center justify-between gap-2">

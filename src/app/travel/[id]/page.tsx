@@ -15,6 +15,7 @@ import {
   Plane,
   Home,
   Flag,
+  X,
 } from "lucide-react";
 import { formatDate, safeJsonParse } from "@/lib/utils";
 import { VerificationBadge } from "@/components/common/VerificationBadge";
@@ -158,16 +159,6 @@ export default function TravelPlanDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 pb-24">
-      <div>
-        <Link
-          href="/discover?mode=travel"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white transition"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t.backToDiscover}</span>
-        </Link>
-      </div>
-
       {/* Smart Reopening Flow Prompt for Trip Creator */}
       {isSpotOpenedPrompt && (
         <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm animate-fade-in">
@@ -194,9 +185,18 @@ export default function TravelPlanDetailPage() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#111815] rounded-3xl border border-slate-200/90 dark:border-emerald-950/70 p-6 sm:p-8 shadow-xl space-y-6">
+      <div className="relative bg-white dark:bg-[#111815] rounded-3xl border border-slate-200/90 dark:border-emerald-950/70 p-5 sm:p-7 shadow-xl flex flex-col gap-5 sm:gap-6">
+        <Link
+          href="/discover?mode=travel"
+          className="absolute top-4 right-4 sm:top-5 sm:right-6 w-8 h-8 rounded-full flex items-center justify-center bg-slate-100/90 dark:bg-[#18241f] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#203029] transition"
+          aria-label="Close"
+          title="Close"
+        >
+          <X className="w-4 h-4" />
+        </Link>
+
         {/* Style & Compatibility */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center justify-between gap-2 flex-wrap pr-10">
           {(() => {
             const styleCfg = TRAVEL_STYLE_CONFIG[trip.travelStyle];
             const StyleIcon = styleCfg?.icon || Compass;
