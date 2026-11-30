@@ -3,12 +3,12 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ModeToggle, AppMode } from "@/components/common/ModeToggle";
+import { AppMode } from "@/components/common/ModeToggle";
 import { ActivityCard } from "@/components/activities/ActivityCard";
 import { ActivityFilters } from "@/components/activities/ActivityFilters";
 import { TripCard } from "@/components/travel/TripCard";
 import { TripFilters } from "@/components/travel/TripFilters";
-import { PlusCircle, SearchX, Compass, Search, MapPin, Users, Calendar, Luggage, RotateCw } from "lucide-react";
+import { PlusCircle, SearchX, Compass, Users, Luggage, RotateCw } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
 interface DiscoverClientProps {

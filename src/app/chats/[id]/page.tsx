@@ -11,15 +11,12 @@ import {
   Users,
   Compass,
   ShieldAlert,
-  UserX,
   Check,
   CheckCheck,
-  Image as ImageIcon,
   Phone,
   PhoneOff,
   PhoneMissed,
   PhoneCall,
-  Video,
   Smile,
   Keyboard,
   Plus,
@@ -30,13 +27,10 @@ import {
   CornerDownRight,
   ExternalLink,
   PanelLeftOpen,
-  PanelLeftClose,
   Lock,
   Clock,
-  Radio,
   Trash2,
   Copy,
-  Share2,
   Ban,
   ShieldCheck,
   Info,
@@ -289,14 +283,14 @@ export default function ActiveChatPage() {
   const [isChatExpired, setIsChatExpired] = useState(false);
 
   // Profile modal states (to view other user profile from header)
-  const [selectedProfileUser, setSelectedProfileUser] = useState<any>(null);
+  const [selectedProfileUser] = useState<any>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   // Floating Action States
   // Floating Action & Long-Press Message States
   const [selectedMessage, setSelectedMessage] = useState<{ msg: any; parsed: MessagePayload } | null>(null);
   const [isDeletingMsg, setIsDeletingMsg] = useState(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [, setCopiedMsgId] = useState<string | null>(null);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const [swipingMsgId, setSwipingMsgId] = useState<string | null>(null);

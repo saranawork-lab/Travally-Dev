@@ -1,19 +1,11 @@
 import React from "react";
 import Link from "next/link";
 import {
-  Shield,
   ShieldCheck,
-  Lock,
-  Eye,
   Trash2,
-  MapPin,
   Clock,
-  Sparkles,
-  FileText,
   UserCheck,
-  Bell,
   Scale,
-  Mail,
   ArrowLeft,
   CheckCircle2,
 } from "lucide-react";
