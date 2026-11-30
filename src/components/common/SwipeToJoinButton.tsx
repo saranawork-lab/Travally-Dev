@@ -39,6 +39,7 @@ export const SwipeToJoinButton: React.FC<SwipeToJoinButtonProps> = ({
       }
     };
     updateWidth();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(updateWidth);
     ro.observe(containerRef.current);
     return () => ro.disconnect();
@@ -47,6 +48,7 @@ export const SwipeToJoinButton: React.FC<SwipeToJoinButtonProps> = ({
   const knobSize = 42;
   const knobMargin = 4;
   const maxDrag = Math.max(0, trackWidth - knobSize - knobMargin * 2);
+  const safeMax = Math.max(10, maxDrag);
 
   // Framer Motion gesture value
   const x = useMotionValue(0);
@@ -55,34 +57,34 @@ export const SwipeToJoinButton: React.FC<SwipeToJoinButtonProps> = ({
   const trailWidth = useTransform(x, (val) => `${val + knobSize + knobMargin}px`);
 
   // Knob rotation: spins the compass arrow as you slide forward (45deg -> 225deg)
-  const compassRotation = useTransform(x, [0, Math.max(1, maxDrag)], [45, 225]);
+  const compassRotation = useTransform(x, [0, safeMax], [45, 225]);
 
   // ── EQUAL 3-STAGE COLOR PROGRESSION: 1/3 ORANGE -> 1/3 IN-BETWEEN GRADIENT -> 1/3 GREEN ──
   // 1. First Orange Layer (dominant 0% -> 35%, then blends into gradient)
   const orangeLayerOpacity = useTransform(
     x,
-    [0, Math.max(1, maxDrag * 0.35)],
+    [0, safeMax * 0.35],
     [1, 0]
   );
 
   // 2. In-Between Amber/Gold Gradient Layer (peaks right in the middle 35% -> 65%)
   const gradientLayerOpacity = useTransform(
     x,
-    [0, Math.max(1, maxDrag * 0.25), Math.max(1, maxDrag * 0.5), Math.max(1, maxDrag * 0.75)],
+    [0, safeMax * 0.25, safeMax * 0.5, safeMax * 0.75],
     [0, 1, 1, 0]
   );
 
   // 3. At Last Green Layer (emerges at 65% -> fully green for final 35%)
   const greenLayerOpacity = useTransform(
     x,
-    [Math.max(1, maxDrag * 0.55), Math.max(1, maxDrag * 0.85)],
+    [safeMax * 0.55, safeMax * 0.85],
     [0, 1]
   );
 
   // Dynamic Knob Aura: interpolates glow color equally across Orange -> Amber -> Green (softened by extra 25%)
   const knobAuraColor = useTransform(
     x,
-    [0, Math.max(1, maxDrag * 0.5), Math.max(1, maxDrag)],
+    [0, safeMax * 0.5, safeMax],
     isEmerald
       ? [
           "rgba(16, 185, 129, 0.45)",
@@ -97,16 +99,16 @@ export const SwipeToJoinButton: React.FC<SwipeToJoinButtonProps> = ({
   );
 
   // Trail opacity based on progress
-  const trailOpacity = useTransform(x, [0, Math.max(1, maxDrag * 0.1), Math.max(1, maxDrag)], [0.45, 0.8, 1]);
+  const trailOpacity = useTransform(x, [0, safeMax * 0.1, safeMax], [0.45, 0.8, 1]);
 
   // Text transitions
-  const startTextOpacity = useTransform(x, [0, Math.max(1, maxDrag * 0.35)], [1, 0]);
-  const textTranslateX = useTransform(x, [0, Math.max(1, maxDrag * 0.35)], [0, 20]);
+  const startTextOpacity = useTransform(x, [0, safeMax * 0.35], [1, 0]);
+  const textTranslateX = useTransform(x, [0, safeMax * 0.35], [0, 20]);
 
   // Revealed end text ("Request Sent") fades in smoothly as knob slides past halfway
   const endTextOpacity = useTransform(
     x,
-    [Math.max(1, maxDrag * 0.38), Math.max(1, maxDrag * 0.68)],
+    [safeMax * 0.38, safeMax * 0.68],
     [0, 1]
   );
 

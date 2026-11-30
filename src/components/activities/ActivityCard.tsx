@@ -299,31 +299,37 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
         </div>
       </div>
 
-      <JoinRequestModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        type="ACTIVITY"
-        targetId={activity.id}
-        title={activity.title}
-        organizerName={hostName}
-        onSuccess={() => {
-          if (onRefresh) onRefresh();
-        }}
-      />
+      {isModalOpen && (
+        <JoinRequestModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          type="ACTIVITY"
+          targetId={activity.id}
+          title={activity.title}
+          organizerName={hostName}
+          onSuccess={() => {
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
 
-      <ReportModal
-        isOpen={isReportOpen}
-        onClose={() => setIsReportOpen(false)}
-        targetType="ACTIVITY"
-        targetId={activity.id}
-        targetName={activity.title}
-      />
-      
-      <ProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        user={activity.organizer}
-      />
+      {isReportOpen && (
+        <ReportModal
+          isOpen={isReportOpen}
+          onClose={() => setIsReportOpen(false)}
+          targetType="ACTIVITY"
+          targetId={activity.id}
+          targetName={activity.title}
+        />
+      )}
+
+      {isProfileModalOpen && (
+        <ProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          user={activity.organizer}
+        />
+      )}
     </>
   );
 };

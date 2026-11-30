@@ -346,32 +346,38 @@ export const TripCard: React.FC<TripCardProps> = ({
       </div>
 
       {/* Join Request Modal */}
-      <JoinRequestModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        type="TRAVEL"
-        targetId={trip.id}
-        title={trip.destination}
-        organizerName={hostName}
-        onSuccess={() => {
-          if (onRefresh) onRefresh();
-        }}
-      />
+      {isModalOpen && (
+        <JoinRequestModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          type="TRAVEL"
+          targetId={trip.id}
+          title={trip.destination}
+          organizerName={hostName}
+          onSuccess={() => {
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
 
       {/* Report Modal */}
-      <ReportModal
-        isOpen={isReportOpen}
-        onClose={() => setIsReportOpen(false)}
-        targetType="TRAVEL"
-        targetId={trip.id}
-        targetName={trip.destination}
-      />
+      {isReportOpen && (
+        <ReportModal
+          isOpen={isReportOpen}
+          onClose={() => setIsReportOpen(false)}
+          targetType="TRAVEL"
+          targetId={trip.id}
+          targetName={trip.destination}
+        />
+      )}
 
-      <ProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        user={trip.organizer}
-      />
+      {isProfileModalOpen && (
+        <ProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          user={trip.organizer}
+        />
+      )}
     </>
   );
 };
