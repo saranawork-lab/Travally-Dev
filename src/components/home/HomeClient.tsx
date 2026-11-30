@@ -46,9 +46,11 @@ import { formatTimeAgo } from "@/lib/utils";
 import { AvatarBadge } from "@/components/common/AvatarBadge";
 import { getBadgeForRank, parseRankFromMembership } from "@/lib/badges";
 import type { TreasureItem } from "@/components/home/TreasureMap";
-import { ProfileModal } from "@/components/profile/ProfileModal";
-
-// Dynamically import heavy tab-specific components for faster initial load
+// Dynamically import heavy tab-specific components & modals for faster initial load
+const ProfileModal = dynamic(
+  () => import("@/components/profile/ProfileModal").then((mod) => mod.ProfileModal),
+  { ssr: false }
+);
 const GrowInitiativeCard = dynamic(
   () => import("@/components/home/GrowInitiativeCard").then((mod) => mod.GrowInitiativeCard),
   { loading: () => <div className="h-48 rounded-2xl bg-slate-100 dark:bg-slate-800 animate-pulse" /> }

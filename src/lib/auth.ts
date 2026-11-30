@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { cookies } from "next/headers";
 import crypto from "crypto";
+import { cache } from "react";
 import db from "./db";
 
 const JWT_SECRET = process.env.JWT_SECRET || "travally-fallback-secret-for-dev";
@@ -90,8 +91,9 @@ export function invalidateSessionCache(userId?: string) {
 /**
  * Retrieves the current session user from HTTP-only cookie.
  * Validates single-active-session by matching sessionToken with database.
+ * Wrapped in React cache() to deduplicate across RootLayout and page components in a single request.
  */
-export async function getCurrentUser(): Promise<SessionUser | null> {
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(COOKIE_NAME)?.value;
@@ -167,10 +169,10 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
         user.profile?.membershipNumber || `TRV-0365`,
     };
 
-    // Cache user session briefly (1000ms) for burst deduplication, ensuring manual DB updates reflect immediately
+    // Cache user session briefly (5000ms) for burst deduplication across rapid navigations
     sessionCache.set(token, {
       user: sessionUser,
-      expiresAt: Date.now() + 1000,
+      expiresAt: Date.now() + 5000,
     });
 
     if (sessionCache.size > 2000) {
@@ -195,7 +197,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     console.error("Error in getCurrentUser:", error);
     return null;
   }
-}
+});
 
 /**
  * Authentication service abstraction layer.

@@ -46,28 +46,59 @@ import {
   PinOff,
   CheckSquare,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { formatTimeAgo, formatMessageTime, formatDate, formatLastSeen } from "@/lib/utils";
-import { ReportModal } from "@/components/common/ReportModal";
-import { ProfileModal } from "@/components/profile/ProfileModal";
 import { RealisticEmoji } from "@/components/chat/RealisticEmoji";
-import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
-import { VoiceCallModal, CallParticipant } from "@/components/chat/VoiceCallModal";
+import type { CallParticipant } from "@/components/chat/VoiceCallModal";
 import { VoiceNotePlayer } from "@/components/chat/VoiceNotePlayer";
 import { ringtone } from "@/lib/ringtone";
 import { AttachmentPopover } from "@/components/chat/AttachmentPopover";
-import { ShareLocationModal } from "@/components/chat/ShareLocationModal";
-import { LiveLocationModal } from "@/components/chat/LiveLocationModal";
 import { LiveLocationMiniMap } from "@/components/chat/LiveLocationMiniMap";
 import { MessageStatusBeacon, type MessageDeliveryStatus } from "@/components/chat/MessageStatusBeacon";
-import { E2EESecurityModal } from "@/components/chat/E2EESecurityModal";
 import { ChatsSidebar } from "@/components/chat/ChatsSidebar";
-import { GroupMembersDrawer } from "@/components/chat/GroupMembersDrawer";
-import { DirectContactDrawer } from "@/components/chat/DirectContactDrawer";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import { encryptChatMessage, decryptChatMessage, isE2EEMessage } from "@/lib/crypto";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { getTripImage, getActivityImage } from "@/lib/images";
+
+// Dynamically load heavy modals & drawers only when opened to keep chat room loading fast
+const ReportModal = dynamic(
+  () => import("@/components/common/ReportModal").then((mod) => mod.ReportModal),
+  { ssr: false }
+);
+const ProfileModal = dynamic(
+  () => import("@/components/profile/ProfileModal").then((mod) => mod.ProfileModal),
+  { ssr: false }
+);
+const EmojiPickerPopover = dynamic(
+  () => import("@/components/chat/EmojiPickerPopover").then((mod) => mod.EmojiPickerPopover),
+  { ssr: false }
+);
+const VoiceCallModal = dynamic(
+  () => import("@/components/chat/VoiceCallModal").then((mod) => mod.VoiceCallModal),
+  { ssr: false }
+);
+const ShareLocationModal = dynamic(
+  () => import("@/components/chat/ShareLocationModal").then((mod) => mod.ShareLocationModal),
+  { ssr: false }
+);
+const LiveLocationModal = dynamic(
+  () => import("@/components/chat/LiveLocationModal").then((mod) => mod.LiveLocationModal),
+  { ssr: false }
+);
+const E2EESecurityModal = dynamic(
+  () => import("@/components/chat/E2EESecurityModal").then((mod) => mod.E2EESecurityModal),
+  { ssr: false }
+);
+const GroupMembersDrawer = dynamic(
+  () => import("@/components/chat/GroupMembersDrawer").then((mod) => mod.GroupMembersDrawer),
+  { ssr: false }
+);
+const DirectContactDrawer = dynamic(
+  () => import("@/components/chat/DirectContactDrawer").then((mod) => mod.DirectContactDrawer),
+  { ssr: false }
+);
 
 // Quick reactions shown on the floating pill
 const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👍"];

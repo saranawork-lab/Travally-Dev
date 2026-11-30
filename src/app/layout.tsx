@@ -8,9 +8,14 @@ import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { getCurrentUser } from "@/lib/auth";
 import { AuthProvider } from "@/context/AuthContext";
+import dynamic from "next/dynamic";
 import BrandIntroLoader from "@/components/common/BrandIntroLoader";
 import DesktopSidebar from "@/components/layout/DesktopSidebar";
-import { GlobalIncomingCallListener } from "@/components/chat/GlobalIncomingCallListener";
+
+const GlobalIncomingCallListener = dynamic(
+  () => import("@/components/chat/GlobalIncomingCallListener").then((mod) => mod.GlobalIncomingCallListener),
+  { ssr: false }
+);
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 

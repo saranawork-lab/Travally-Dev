@@ -32,11 +32,15 @@ const DesktopSidebar: React.FC<DesktopSidebarProps> = () => {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
-    // Prefetch all main routes on mount for instant navigation
-    ["/", "/discover", "/chats", "/create", "/settings"].forEach((route) => {
+  }, []);
+
+  // Prefetch main routes on mount only when authenticated so guests don't trigger redirect loops
+  useEffect(() => {
+    if (!currentUser) return;
+    ["/", "/discover", "/chats", "/create", "/settings", "/profile"].forEach((route) => {
       router.prefetch(route);
     });
-  }, [router]);
+  }, [currentUser, router]);
 
   // State: whether user is hovering over the sidebar
   const [isHovered, setIsHovered] = useState(false);

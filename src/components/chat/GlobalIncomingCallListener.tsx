@@ -2,10 +2,15 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import dynamic from "next/dynamic";
 import { Phone, PhoneOff, Radio } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ringtone } from "@/lib/ringtone";
-import { VoiceCallModal } from "@/components/chat/VoiceCallModal";
+
+const VoiceCallModal = dynamic(
+  () => import("@/components/chat/VoiceCallModal").then((mod) => mod.VoiceCallModal),
+  { ssr: false }
+);
 
 export const GlobalIncomingCallListener: React.FC = () => {
   const { currentUser } = useAuth();
