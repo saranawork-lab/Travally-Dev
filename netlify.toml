@@ -1,5 +1,5 @@
 [build]
-  command = "prisma generate && npm run build"
+  command = "npx prisma generate && npm run build"
   publish = ".next"
 
 [[plugins]]
@@ -8,4 +8,5 @@
 [build.environment]
   NODE_VERSION = "20"
   NPM_FLAGS = "--include=dev"
+  NETLIFY_NEXT_PLUGIN_SKIP = "false"
 

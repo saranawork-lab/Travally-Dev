@@ -3,7 +3,10 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { ModeToggle, AppMode } from "@/components/common/ModeToggle";
+import { PlusCircle, SearchX, Compass, Search, MapPin, Users, Calendar, Luggage, RotateCw } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 // Dynamic imports for heavy card/filter components — only loaded when their mode is active
 const ActivityCard = dynamic(
@@ -22,9 +25,6 @@ const TripFilters = dynamic(
   () => import("@/components/travel/TripFilters").then((mod) => mod.TripFilters),
   { loading: () => <div className="h-10 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" /> }
 );
-import { PlusCircle, SearchX, Compass, Search, MapPin, Users, Calendar, Luggage, RotateCw } from "lucide-react";
-import Link from "next/link";
-import { useLanguage } from "@/context/LanguageContext";
 
 interface DiscoverClientProps {
   initialUser: any;
