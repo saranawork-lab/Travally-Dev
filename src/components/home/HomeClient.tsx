@@ -1311,9 +1311,7 @@ export default function HomeClient() {
                       {/* Double Tap Heart Burst Animation */}
                       {doubleTapHeartPostId === post.id && (
                         <div className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none animate-in fade-in zoom-in duration-150">
-                          <div className="p-4 rounded-full bg-black/50 backdrop-blur-md shadow-2xl animate-bounce">
-                            <Heart className="w-14 h-14 sm:w-16 sm:h-16 fill-rose-500 text-rose-500 drop-shadow-[0_0_20px_rgba(244,63,94,0.9)]" />
-                          </div>
+                          <Heart className="w-16 h-16 sm:w-20 sm:h-20 fill-rose-500 text-rose-500 drop-shadow-[0_4px_20px_rgba(244,63,94,0.85)] animate-bounce" />
                         </div>
                       )}
 

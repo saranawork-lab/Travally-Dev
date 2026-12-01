@@ -97,6 +97,29 @@ const DirectContactDrawer = dynamic(
 // Quick reactions shown on the floating pill
 const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👍"];
 
+// Maps the dominant reaction emoji to a matching bubble background, border, and glow
+const getEmojiBubbleTheme = (emoji: string): string => {
+  if (["❤️", "♥️", "💖", "💗", "💓", "💞", "💘", "😍", "🥰", "😘", "🌹", "💋"].includes(emoji)) {
+    return "bg-gradient-to-br from-rose-50 via-pink-50/90 to-rose-100/80 dark:from-rose-950/65 dark:via-pink-950/45 dark:to-rose-950/60 border-rose-300/90 dark:border-rose-700/70 shadow-[0_2px_12px_-2px_rgba(244,63,94,0.22)]";
+  }
+  if (["🔥", "🧡", "💥", "⚡", "☀️", "🌶️"].includes(emoji)) {
+    return "bg-gradient-to-br from-orange-50 via-amber-50/90 to-orange-100/80 dark:from-orange-950/65 dark:via-amber-950/45 dark:to-orange-950/60 border-orange-300/90 dark:border-orange-700/70 shadow-[0_2px_12px_-2px_rgba(249,115,22,0.22)]";
+  }
+  if (["😂", "🤣", "😊", "☺️", "😄", "😁", "🥳", "🤩", "💛", "✨", "⭐", "🌟", "🎉", "🎊"].includes(emoji)) {
+    return "bg-gradient-to-br from-amber-50 via-yellow-50/90 to-amber-100/80 dark:from-amber-950/65 dark:via-yellow-950/40 dark:to-amber-950/60 border-amber-300/90 dark:border-amber-700/70 shadow-[0_2px_12px_-2px_rgba(245,158,11,0.22)]";
+  }
+  if (["🙏", "👍", "👏", "🙌", "💚", "✅", "🌿", "🍀", "🤝"].includes(emoji)) {
+    return "bg-gradient-to-br from-emerald-50 via-teal-50/90 to-emerald-100/80 dark:from-emerald-950/65 dark:via-teal-950/45 dark:to-emerald-950/60 border-emerald-300/90 dark:border-emerald-700/70 shadow-[0_2px_12px_-2px_rgba(16,185,129,0.22)]";
+  }
+  if (["😢", "😭", "😮", "😲", "💙", "💧", "🥶", "❄️", "🌊"].includes(emoji)) {
+    return "bg-gradient-to-br from-sky-50 via-blue-50/90 to-sky-100/80 dark:from-sky-950/65 dark:via-blue-950/45 dark:to-sky-950/60 border-sky-300/90 dark:border-sky-700/70 shadow-[0_2px_12px_-2px_rgba(14,165,233,0.22)]";
+  }
+  if (["💜", "😈", "👾", "🦄", "🍇"].includes(emoji)) {
+    return "bg-gradient-to-br from-violet-50 via-purple-50/90 to-violet-100/80 dark:from-violet-950/65 dark:via-purple-950/45 dark:to-violet-950/60 border-violet-300/90 dark:border-violet-700/70 shadow-[0_2px_12px_-2px_rgba(139,92,246,0.22)]";
+  }
+  return "bg-gradient-to-br from-indigo-50 via-sky-50/80 to-indigo-100/70 dark:from-indigo-950/60 dark:via-sky-950/40 dark:to-indigo-950/55 border-indigo-300/80 dark:border-indigo-700/60 shadow-[0_2px_12px_-2px_rgba(99,102,241,0.18)]";
+};
+
 // Accurate grapheme segmenter for emojis (prevent splitting variation selectors or compound emojis)
 const splitEmojis = (text: string): string[] => {
   if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
@@ -1509,6 +1532,12 @@ export default function ActiveChatPage() {
     }
   };
 
+  const isCurrentUserReactor = (reactors: string[] = []): boolean => {
+    const uid = currentUser?.id;
+    const uname = currentUser?.displayName || currentUser?.email?.split("@")[0] || "Me";
+    return Boolean((uid && reactors.includes(uid)) || reactors.includes(uname));
+  };
+
   // Toggle Reaction on a message
   const handleToggleReaction = async (
     messageId: string,
@@ -1516,7 +1545,12 @@ export default function ActiveChatPage() {
     _clickEvent?: React.MouseEvent
   ) => {
     // Optimistic UI update
+    const currentUserId = currentUser?.id || "";
     const currentUserName = currentUser?.displayName || currentUser?.email?.split("@")[0] || "Me";
+    const actorKey = currentUserId || currentUserName;
+    const matchesCurrentUser = (u: string) =>
+      (currentUserId && u === currentUserId) || u === currentUserName;
+
     setMessages((prev) =>
       prev.map((m) => {
         if (m.id !== messageId) return m;
@@ -1524,11 +1558,20 @@ export default function ActiveChatPage() {
         const reactions = { ...(parsed.reactions || {}) };
         const users = reactions[emoji] || [];
 
-        if (users.includes(currentUserName)) {
-          reactions[emoji] = users.filter((u) => u !== currentUserName);
+        if (users.some(matchesCurrentUser)) {
+          reactions[emoji] = users.filter((u) => !matchesCurrentUser(u));
           if (reactions[emoji].length === 0) delete reactions[emoji];
         } else {
-          reactions[emoji] = [...users, currentUserName];
+          // Limit each user to at most 1 emoji per message
+          const userEmojis = Object.keys(reactions).filter(
+            (key) => key !== emoji && Array.isArray(reactions[key]) && reactions[key].some(matchesCurrentUser)
+          );
+          while (userEmojis.length >= 1) {
+            const prevEmoji = userEmojis.shift()!;
+            reactions[prevEmoji] = reactions[prevEmoji].filter((u) => !matchesCurrentUser(u));
+            if (reactions[prevEmoji].length === 0) delete reactions[prevEmoji];
+          }
+          reactions[emoji] = [...users, actorKey];
         }
 
         parsed.reactions = reactions;
@@ -1539,11 +1582,24 @@ export default function ActiveChatPage() {
     setActiveReactionMsgId(null);
 
     try {
-      await fetch(`/api/chats/${conversationId}/messages`, {
+      const res = await fetch(`/api/chats/${conversationId}/messages`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId, emoji }),
       });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.reactions) {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== messageId) return m;
+              const parsed = parseMessageContent(m.content);
+              parsed.reactions = data.reactions;
+              return { ...m, content: JSON.stringify(parsed) };
+            })
+          );
+        }
+      }
     } catch (e) {
       console.error("Failed to patch reaction:", e);
     }
@@ -1552,7 +1608,7 @@ export default function ActiveChatPage() {
   const lastMessageTapRef = useRef<{ id: string; time: number }>({ id: "", time: 0 });
   const reactionDockTimeoutRef = useRef<any>(null);
 
-  // Double-tap Instagram/WhatsApp style quick react with ❤️ and pop open reaction dock
+  // Double-tap Instagram/WhatsApp style quick react with ❤️; double-tap again to dismiss
   const handleDoubleTap = (messageId: string, e?: React.MouseEvent | React.TouchEvent) => {
     if (e) {
       try {
@@ -1560,9 +1616,22 @@ export default function ActiveChatPage() {
         e.stopPropagation();
       } catch {}
     }
+
+    const targetMsg = messages.find((m) => m.id === messageId);
+    const targetParsed = targetMsg ? parseMessageContent(targetMsg.content) : null;
+    const alreadyHasHeart = isCurrentUserReactor(targetParsed?.reactions?.["❤️"] || []);
+
+    handleToggleReaction(messageId, "❤️");
+
+    if (alreadyHasHeart) {
+      setHeartBurstMsgId(null);
+      setActiveReactionMsgId(null);
+      if (reactionDockTimeoutRef.current) clearTimeout(reactionDockTimeoutRef.current);
+      return;
+    }
+
     setHeartBurstMsgId(messageId);
     setTimeout(() => setHeartBurstMsgId(null), 900);
-    handleToggleReaction(messageId, "❤️");
 
     // Open WhatsApp-style floating reaction dock for quick emoji switching
     setActiveReactionMsgId(messageId);
@@ -2559,6 +2628,18 @@ export default function ActiveChatPage() {
             const isCallLog = !parsed.isDeleted && !parsed.mediaType && isCallMessage(parsed.text);
             const reactions = parsed.reactions || {};
             const reactionKeys = Object.keys(reactions);
+            const dominantEmoji =
+              !parsed.isDeleted && reactionKeys.length > 0
+                ? reactionKeys.reduce((best, cur) =>
+                    (reactions[cur]?.length || 0) > (reactions[best]?.length || 0) ? cur : best
+                  )
+                : null;
+            const showDominantInBubble = Boolean(
+              dominantEmoji && !parsed.mediaType && !isEmojiOnly && !isCallLog && !parsed.isDeleted
+            );
+            const dockReactionKeys = showDominantInBubble
+              ? reactionKeys.filter((e) => e !== dominantEmoji)
+              : reactionKeys;
 
             // Delivery & Read status logic (WhatsApp 3-stage model: Sent -> Delivered -> Read)
             const readList: string[] = (() => {
@@ -2651,9 +2732,7 @@ export default function ActiveChatPage() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         {["❤️", "👍", "😂", "😮", "🔥", "🙏"].map((em) => {
-                          const isAlreadyReacted = (parsed.reactions?.[em] || []).includes(
-                            currentUser?.displayName || currentUser?.email?.split("@")[0] || ""
-                          );
+                          const isAlreadyReacted = isCurrentUserReactor(parsed.reactions?.[em] || []);
                           return (
                             <button
                               key={em}
@@ -2951,6 +3030,10 @@ export default function ActiveChatPage() {
                         } ${
                         isEmojiOnly || isCallLog
                           ? "bg-transparent p-0 shadow-none border-0"
+                          : dominantEmoji && !parsed.isDeleted
+                          ? `${getEmojiBubbleTheme(dominantEmoji)} text-slate-800 dark:text-slate-100 border ${
+                              isMe ? "rounded-br-[4px]" : "rounded-bl-[4px]"
+                            } ${!parsed.mediaType ? "pl-2 pr-3" : "px-3"} pt-1.5 pb-1 min-w-[70px] transition-all duration-300`
                           : isMe
                           ? isTravel
                             ? "bg-gradient-to-br from-orange-100 via-amber-50 to-orange-100 dark:from-orange-950/70 dark:to-amber-950/60 text-slate-800 dark:text-slate-100 border border-orange-200/90 dark:border-orange-800/60 shadow-xs rounded-br-[4px] px-3 pt-1.5 pb-1 min-w-[70px]"
@@ -3116,7 +3199,25 @@ export default function ActiveChatPage() {
                           {parsed.text}
                         </div>
                       ) : !parsed.mediaType ? (
-                        <div className="flex items-end justify-between gap-x-2 min-w-0">
+                        <div className="flex items-end justify-between gap-x-1.5 min-w-0">
+                          {showDominantInBubble && dominantEmoji && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleReaction(msg.id, dominantEmoji, e);
+                              }}
+                              title={`Reacted by: ${(reactions[dominantEmoji] || []).join(", ")}`}
+                              className="inline-flex items-center gap-0.5 shrink-0 self-center animate-bounce-once hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                            >
+                              <RealisticEmoji emoji={dominantEmoji} size={18} animate={true} />
+                              {isGroupRoom && (reactions[dominantEmoji]?.length || 0) > 1 && (
+                                <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 leading-none">
+                                  {reactions[dominantEmoji].length}
+                                </span>
+                              )}
+                            </button>
+                          )}
                           <span className="whitespace-pre-wrap text-[13px] sm:text-[13.5px] leading-snug font-normal break-words select-text">
                             {parsed.text}
                           </span>
@@ -3478,39 +3579,39 @@ export default function ActiveChatPage() {
                   </div>
 
                     {/* ── REACTION CHIPS DOCKED AT BOTTOM OF BUBBLE ── */}
-                    {!parsed.isDeleted && reactionKeys.length > 0 && contextMenuMsg?.msg?.id !== msg.id && (
+                    {!parsed.isDeleted && dockReactionKeys.length > 0 && contextMenuMsg?.msg?.id !== msg.id && (
                       <div
-                        className={`flex flex-wrap items-center gap-1 mt-0.5 z-10 ${
-                          isMe ? "justify-end" : "justify-start"
+                        className={`flex items-center -mt-2 relative z-10 ${
+                          isMe ? "justify-end pr-2" : "justify-start pl-2"
                         }`}
                       >
-                        {reactionKeys.map((emoji) => {
-                          const reactors = reactions[emoji];
-                          const hasReacted = reactors.includes(
-                            currentUser?.displayName || currentUser?.email?.split("@")[0] || ""
-                          );
+                        <div className="inline-flex flex-wrap items-center gap-0.5 px-1.5 py-0.5 rounded-xl bg-white/95 dark:bg-[#16201b]/95 backdrop-blur-md border border-slate-200/90 dark:border-emerald-900/60 shadow-sm">
+                          {dockReactionKeys.map((emoji) => {
+                            const reactors = reactions[emoji];
+                            const hasReacted = isCurrentUserReactor(reactors);
 
-                          return (
-                            <button
-                              key={emoji}
-                              type="button"
-                              onClick={(e) => handleToggleReaction(msg.id, emoji, e)}
-                              title={`Reacted by: ${reactors.join(", ")}`}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold shadow-xs transition-all transform hover:scale-110 active:scale-95 ${
-                                hasReacted
-                                  ? isTravel
-                                    ? "bg-orange-100 dark:bg-orange-950/80 text-orange-700 dark:text-orange-300 border border-orange-300 dark:border-orange-800"
-                                    : "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
-                                  : "bg-white dark:bg-[#16201b] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-emerald-950/60 hover:bg-slate-50"
-                              }`}
-                            >
-                              <RealisticEmoji emoji={emoji} size={16} animate={true} />
-                              {reactors.length > 1 && (
-                                <span className="text-[11px] font-bold">{reactors.length}</span>
-                              )}
-                            </button>
-                          );
-                        })}
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={(e) => handleToggleReaction(msg.id, emoji, e)}
+                                title={`Reacted by: ${reactors.join(", ")}`}
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-xs font-semibold transition-all transform hover:scale-110 active:scale-95 cursor-pointer ${
+                                  hasReacted
+                                    ? isTravel
+                                      ? "bg-orange-500/15 dark:bg-orange-500/25 text-orange-700 dark:text-orange-300 ring-1 ring-orange-400/50"
+                                      : "bg-emerald-500/15 dark:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40"
+                                    : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+                                }`}
+                              >
+                                <RealisticEmoji emoji={emoji} size={15} animate={true} />
+                                {reactors.length > 1 && (
+                                  <span className="text-[11px] font-bold leading-none">{reactors.length}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
 

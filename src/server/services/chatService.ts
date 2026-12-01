@@ -614,6 +614,15 @@ export const ChatService = {
       reactions[emoji] = userList.filter((id: string) => id !== userId);
       if (reactions[emoji].length === 0) delete reactions[emoji];
     } else {
+      // Limit each user to at most 1 emoji per message
+      const userEmojis = Object.keys(reactions).filter(
+        (key) => key !== emoji && Array.isArray(reactions[key]) && reactions[key].includes(userId)
+      );
+      while (userEmojis.length >= 1) {
+        const prevEmoji = userEmojis.shift()!;
+        reactions[prevEmoji] = reactions[prevEmoji].filter((id: string) => id !== userId);
+        if (reactions[prevEmoji].length === 0) delete reactions[prevEmoji];
+      }
       reactions[emoji] = [...userList, userId];
     }
 
