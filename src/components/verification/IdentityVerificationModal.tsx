@@ -1792,7 +1792,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   Position your face in the camera oval
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  We'll verify you are the live individual matching the ID portrait.
+                  We&apos;ll verify you are the live individual matching the ID portrait.
                 </p>
               </div>
 

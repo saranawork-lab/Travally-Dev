@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import useSWR from "swr";
 import { useAuth } from "@/context/AuthContext";
+import { compressImageFile } from "@/lib/imageCompression";
 import {
   Camera,
   Heart,
@@ -38,12 +40,30 @@ interface UserInstantsSectionProps {
   userId: string;
   userName?: string;
   isOwn?: boolean;
+  initialInstants?: InstantItem[];
 }
 
-export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSectionProps) {
+const instantsFetcher = async (url: string) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Failed to fetch instants");
+  const data = await res.json();
+  return (data.instants || data.posts || []) as InstantItem[];
+};
+
+export function UserInstantsSection({ userId, userName, isOwn, initialInstants }: UserInstantsSectionProps) {
   const { currentUser } = useAuth();
-  const [instants, setInstants] = useState<InstantItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: swrInstants, isLoading: swrLoading, mutate } = useSWR<InstantItem[]>(
+    userId ? `/api/home/instants?userId=${userId}` : null,
+    instantsFetcher,
+    {
+      fallbackData: initialInstants,
+      revalidateOnFocus: false,
+      revalidateOnMount: !initialInstants,
+      dedupingInterval: 15000,
+    }
+  );
+  const [instants, setInstants] = useState<InstantItem[]>(initialInstants || []);
+  const [loading, setLoading] = useState(!initialInstants);
   const [activeItem, setActiveItem] = useState<InstantItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -124,23 +144,18 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
     return () => window.removeEventListener("click", handleGlobalClick);
   }, []);
 
-  const fetchInstants = async () => {
-    try {
-      const res = await fetch(`/api/home/instants?userId=${userId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setInstants(data.instants || data.posts || []);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
+  useEffect(() => {
+    if (swrInstants) {
+      setInstants(swrInstants);
+      setLoading(false);
+    } else if (!swrLoading) {
       setLoading(false);
     }
-  };
+  }, [swrInstants, swrLoading]);
 
-  useEffect(() => {
-    if (userId) fetchInstants();
-  }, [userId]);
+  const fetchInstants = async () => {
+    await mutate();
+  };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
@@ -173,28 +188,17 @@ export function UserInstantsSection({ userId, userName, isOwn }: UserInstantsSec
   };
 
   // Upload or replace image
-  const handleEditImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleEditImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setEditImageError(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setEditImageError("Image must be smaller than 5MB");
-      return;
+    try {
+      const compressed = await compressImageFile(file, "post");
+      setEditImage(compressed);
+    } catch (err: any) {
+      setEditImageError(err?.message || "Please select a valid image file");
     }
-
-    if (!file.type.startsWith("image/")) {
-      setEditImageError("Please select a valid image file");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === "string") {
-        setEditImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   // Save Edits

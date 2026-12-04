@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCurrentUser, isValidObjectId } from "@/lib/auth";
+import { SearchSyncService } from "@/server/services/searchSyncService";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -143,6 +144,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       }
     }
 
+    SearchSyncService.enqueueSync("ACTIVITY", id, "UPSERT").catch(() => {});
     return NextResponse.json({ success: true, activity: updated });
   } catch (error) {
     console.error("PATCH activity error:", error);
@@ -180,6 +182,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       where: { id },
     });
 
+    SearchSyncService.enqueueSync("ACTIVITY", id, "DELETE").catch(() => {});
     return NextResponse.json({ success: true, message: "Activity deleted successfully" });
   } catch (error) {
     console.error("DELETE activity error:", error);

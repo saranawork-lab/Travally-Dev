@@ -45,6 +45,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { formatTimeAgo } from "@/lib/utils";
 import { AvatarBadge } from "@/components/common/AvatarBadge";
 import { getBadgeForRank, parseRankFromMembership } from "@/lib/badges";
+import { compressImageFile } from "@/lib/imageCompression";
 import type { TreasureItem } from "@/components/home/TreasureMap";
 // Dynamically import heavy tab-specific components & modals for faster initial load
 const ProfileModal = dynamic(
@@ -263,28 +264,17 @@ export default function HomeClient() {
     return () => window.removeEventListener("click", handleGlobalClick);
   }, []);
 
-  const handleInstantImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInstantImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setInstantImageError(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setInstantImageError("Image must be smaller than 5MB");
-      return;
+    try {
+      const compressed = await compressImageFile(file, "post");
+      setInstantImage(compressed);
+    } catch (err: any) {
+      setInstantImageError(err?.message || "Please select a valid image file");
     }
-
-    if (!file.type.startsWith("image/")) {
-      setInstantImageError("Please select a valid image file");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === "string") {
-        setInstantImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const [growTitle, setGrowTitle] = useState("");
@@ -765,28 +755,17 @@ export default function HomeClient() {
   };
 
   // Upload or change image inside Edit Modal
-  const handleEditImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleEditImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setEditImageError(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setEditImageError("Image must be smaller than 5MB");
-      return;
+    try {
+      const compressed = await compressImageFile(file, "post");
+      setEditImage(compressed);
+    } catch (err: any) {
+      setEditImageError(err?.message || "Please select a valid image file");
     }
-
-    if (!file.type.startsWith("image/")) {
-      setEditImageError("Please select a valid image file");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === "string") {
-        setEditImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   // Save Edits to Post

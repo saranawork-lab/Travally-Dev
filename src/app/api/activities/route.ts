@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireVerifiedUser } from "@/lib/verificationGuard";
+import { SearchService } from "@/server/services/searchService";
+import { SearchSyncService } from "@/server/services/searchSyncService";
 
 export const dynamic = "force-dynamic";
 
@@ -82,12 +84,24 @@ export async function GET(req: NextRequest) {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
-      where.OR = [
-        { title: { contains: q } },
-        { description: { contains: q } },
-        { locationName: { contains: q } },
-      ];
+      const esIds = await SearchService.searchActivityIds({
+        search: search.trim(),
+        category,
+        status,
+        organizerId,
+        blockedUserIds,
+        limit: 50,
+      });
+      if (esIds !== null) {
+        where.id = { in: esIds };
+      } else {
+        const q = search.trim();
+        where.OR = [
+          { title: { contains: q, mode: "insensitive" } },
+          { description: { contains: q, mode: "insensitive" } },
+          { locationName: { contains: q, mode: "insensitive" } },
+        ];
+      }
     }
 
     const activities = await db.activity.findMany({
@@ -336,6 +350,7 @@ export async function POST(req: NextRequest) {
     });
 
     activitiesFeedCache.clear();
+    SearchSyncService.enqueueSync("ACTIVITY", activity.id, "UPSERT").catch(() => {});
     return NextResponse.json({ success: true, activity }, { status: 201 });
   } catch (error) {
     console.error("POST activity error:", error);

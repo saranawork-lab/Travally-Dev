@@ -12,8 +12,11 @@ The platform provides two distinct, interconnected modes under a unified user ac
 
 - **Frontend & App Framework**: [Next.js 14 (App Router)](https://nextjs.org/) with React 18 & TypeScript.
 - **Styling & Design System**: Tailwind CSS with curated ambient tokens, glassmorphism, micro-animations, mobile bottom navigation bar, tablet column layouts, and widescreen discovery feeds.
-- **ORM & Database**: [Prisma ORM](https://www.prisma.io/) with SQLite (local development) and 1-click compatibility with PostgreSQL / [Supabase](https://supabase.com/).
-- **Authentication Layer**: Secure JWT session cookies with multi-provider abstraction ready for Supabase Auth, NextAuth, or custom SSO.
+- **ORM & Primary Database**: [Prisma ORM](https://www.prisma.io/) + Native MongoDB Driver on **MongoDB Atlas** (primary source of truth).
+- **Caching & Live State**: **Redis** (`ioredis`) for session validation, cache-aside API/SSR responses, unread badge counters, online presence, typing indicators, and rate limiting.
+- **Search & Discovery**: **Elasticsearch** (`@elastic/elasticsearch`) for full-text, fuzzy, tag, budget, and geospatial discovery with durable outbox synchronization.
+- **Authentication Layer**: Secure JWT session cookies backed by Redis session caching and single-active-session enforcement.
+- **Documentation**: See [ARCHITECTURE.md](./ARCHITECTURE.md), [DATABASE_SETUP.md](./DATABASE_SETUP.md), [DEPLOYMENT.md](./DEPLOYMENT.md), and [PERFORMANCE_REPORT.md](./PERFORMANCE_REPORT.md).
 - **Scoring Engine**: Deterministic, transparent 5-factor mathematical matrix explaining why travel companions are recommended.
 - **SEO & Discoverability**: Semantic HTML5, metadata, Open Graph cards, dynamic XML sitemaps, robots.txt exclusions for private data, and pre-rendered category and destination hubs.
 

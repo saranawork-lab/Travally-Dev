@@ -3,6 +3,8 @@ import db from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import { deleteUserAndCascade } from "@/lib/userCleanup";
+import { ProfileService } from "@/server/services/profileService";
+import { SearchSyncService } from "@/server/services/searchSyncService";
 
 export const dynamic = "force-dynamic";
 
@@ -200,6 +202,11 @@ export async function PUT(req: NextRequest) {
         discoveryVisible: true,
       },
     });
+
+    await Promise.all([
+      ProfileService.invalidateProfileCache(user.id),
+      SearchSyncService.enqueueSync("USER", user.id, "UPSERT"),
+    ]).catch(() => {});
 
     return NextResponse.json({ success: true, profile: updatedProfile });
   } catch (error) {

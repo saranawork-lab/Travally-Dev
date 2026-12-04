@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getCurrentUser, AuthService, invalidateSessionCache } from "@/lib/auth";
+import { getCurrentUser, AuthService } from "@/lib/auth";
 import { updateUserPresence } from "@/lib/presence";
+import { getRequestPerf, recordPerfHeader } from "@/lib/perf";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const perf = getRequestPerf();
   try {
-    invalidateSessionCache();
     const user = await getCurrentUser();
     if (!user) {
       const response = NextResponse.json({ user: null }, { status: 200 });
-      // If an invalid or orphan session cookie is present, clear it to prevent client loops
       const cookieStore = cookies();
       if (cookieStore.get(AuthService.getCookieName())) {
         response.cookies.set({
@@ -21,14 +21,17 @@ export async function GET() {
           path: "/",
         });
       }
+      recordPerfHeader(response.headers, perf);
       return response;
     }
 
-    // Refresh user's active presence in the app
+    // Refresh user's active presence in the background (throttled in PresenceService)
     updateUserPresence(user.id, true).catch(() => {});
 
-    return NextResponse.json({ user }, { status: 200 });
-  } catch (error) {
+    const response = NextResponse.json({ user }, { status: 200 });
+    recordPerfHeader(response.headers, perf);
+    return response;
+  } catch {
     return NextResponse.json({ user: null }, { status: 200 });
   }
 }

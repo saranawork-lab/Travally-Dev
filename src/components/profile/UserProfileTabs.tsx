@@ -10,9 +10,10 @@ interface UserProfileTabsProps {
   userId: string;
   userName: string;
   isOwn: boolean;
+  initialInstants?: any[];
 }
 
-export const UserProfileTabs: React.FC<UserProfileTabsProps> = ({ userId, userName, isOwn }) => {
+export const UserProfileTabs: React.FC<UserProfileTabsProps> = ({ userId, userName, isOwn, initialInstants }) => {
   return (
     <div className="space-y-6">
       {/* ── All Posts / Cards Feed Directly (Tabs & Classifications Removed) ── */}
@@ -21,6 +22,7 @@ export const UserProfileTabs: React.FC<UserProfileTabsProps> = ({ userId, userNa
           userId={userId}
           userName={userName}
           isOwn={isOwn}
+          initialInstants={initialInstants}
         />
       </div>
     </div>

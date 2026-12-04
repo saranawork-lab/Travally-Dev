@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { requireVerifiedUser } from "@/lib/verificationGuard";
 import { calculateTravelCompatibility, UserTravelProfile } from "@/lib/scoring";
 import { safeJsonParse } from "@/lib/utils";
+import { SearchService } from "@/server/services/searchService";
+import { SearchSyncService } from "@/server/services/searchSyncService";
 
 export const dynamic = "force-dynamic";
 
@@ -81,17 +83,31 @@ export async function GET(req: NextRequest) {
       where.travelStyle = style.toUpperCase();
     }
 
-    if (destination && destination.trim()) {
-      where.destination = { contains: destination.trim() };
-    }
-
-    if (search && search.trim()) {
-      const q = search.trim();
-      where.OR = [
-        { destination: { contains: q } },
-        { departureCity: { contains: q } },
-        { plannedAttractions: { contains: q } },
-      ];
+    if ((search && search.trim()) || (destination && destination.trim())) {
+      const esIds = await SearchService.searchTravelPlanIds({
+        search: search?.trim() || null,
+        destination: destination?.trim() || null,
+        style,
+        status: status || (organizerId ? null : "OPEN"),
+        organizerId,
+        blockedUserIds,
+        limit: 50,
+      });
+      if (esIds !== null) {
+        where.id = { in: esIds };
+      } else {
+        if (destination && destination.trim()) {
+          where.destination = { contains: destination.trim(), mode: "insensitive" };
+        }
+        if (search && search.trim()) {
+          const q = search.trim();
+          where.OR = [
+            { destination: { contains: q, mode: "insensitive" } },
+            { departureCity: { contains: q, mode: "insensitive" } },
+            { plannedAttractions: { contains: q, mode: "insensitive" } },
+          ];
+        }
+      }
     }
 
     const travelPlans = await db.travelPlan.findMany({
@@ -264,6 +280,7 @@ export async function POST(req: NextRequest) {
     });
 
     travelFeedCache.clear();
+    SearchSyncService.enqueueSync("TRAVEL_PLAN", travelPlan.id, "UPSERT").catch(() => {});
     return NextResponse.json({ success: true, travelPlan }, { status: 201 });
   } catch (error) {
     console.error("POST travel error:", error);

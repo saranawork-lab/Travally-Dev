@@ -3,9 +3,13 @@ import { cookies } from "next/headers";
 import crypto from "crypto";
 import { cache } from "react";
 import db from "./db";
+import { env, isRedisConfigured } from "./env";
+import { CacheService } from "@/server/services/cacheService";
+import { REDIS_KEYS } from "./redis";
+import { getRequestPerf } from "./perf";
 
-const JWT_SECRET = process.env.JWT_SECRET || "travally-fallback-secret-for-dev";
 const COOKIE_NAME = "travally_session";
+const SESSION_CACHE_TTL_SECONDS = 300; // 5 minutes Redis session cache (invalidated immediately on login/logout)
 
 export interface SessionUser {
   id: string;
@@ -26,7 +30,8 @@ export function signToken(payload: {
   role: string;
   sessionToken?: string;
 }): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: "90d" });
+  const expiresInDays = env.sessionExpiryDays || 90;
+  return jwt.sign(payload, env.jwtSecret, { expiresIn: `${expiresInDays}d` });
 }
 
 function verifyToken(token: string): {
@@ -36,7 +41,7 @@ function verifyToken(token: string): {
   sessionToken?: string;
 } | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as {
+    return jwt.verify(token, env.jwtSecret) as {
       userId: string;
       email: string;
       role: string;
@@ -45,6 +50,10 @@ function verifyToken(token: string): {
   } catch {
     return null;
   }
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex").slice(0, 32);
 }
 
 export function isValidObjectId(id?: string | null): boolean {
@@ -66,84 +75,115 @@ export async function createActiveSession(userId: string): Promise<string> {
   } catch (e: any) {
     console.warn("Could not set activeSessionToken in DB:", e?.message);
   }
+  await invalidateSessionCache(userId, sessionToken);
   return sessionToken;
 }
 
-interface CachedSession {
+interface CachedSessionPayload {
   user: SessionUser;
-  expiresAt: number;
+  activeSessionToken: string | null;
 }
 
-const sessionCache = new Map<string, CachedSession>();
+export async function invalidateSessionCache(userId?: string, newActiveSessionToken?: string) {
+  if (!userId || !isRedisConfigured()) return;
+  await CacheService.set(
+    REDIS_KEYS.userSessionVersion(userId),
+    newActiveSessionToken || `revoked_${Date.now()}`,
+    env.sessionExpiryDays * 86400
+  );
+}
 
-export function invalidateSessionCache(userId?: string) {
-  if (userId) {
-    sessionCache.forEach((val, key) => {
-      if (val.user.id === userId) {
-        sessionCache.delete(key);
-      }
-    });
-  } else {
-    sessionCache.clear();
-  }
+export async function revokeCurrentToken(token: string | undefined): Promise<void> {
+  if (!token || !isRedisConfigured()) return;
+  const tokenHash = hashToken(token);
+  await CacheService.del(REDIS_KEYS.session(tokenHash));
 }
 
 /**
  * Retrieves the current session user from HTTP-only cookie.
- * Validates single-active-session by matching sessionToken with database.
- * Wrapped in React cache() to deduplicate across RootLayout and page components in a single request.
+ * Uses React cache() for zero-cost request-scoped deduplication across RootLayout & pages,
+ * and Redis MGET (when enabled) or authoritative MongoDB lookup across requests.
  */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const perf = getRequestPerf();
+  const authStart = performance.now();
+
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(COOKIE_NAME)?.value;
     if (!token) return null;
-
-    // Ultra-fast in-memory cache (delivers < 0.5ms response times)
-    const cached = sessionCache.get(token);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.user;
-    }
 
     const decoded = verifyToken(token);
     if (!decoded || !decoded.userId || !isValidObjectId(decoded.userId)) {
       return null;
     }
 
-    let user: any = null;
-    try {
-      user = await db.user.findUnique({
-        where: { id: decoded.userId },
-        include: { profile: true },
-      });
+    const tokenHash = hashToken(token);
 
-      if (!user) {
-        return null;
-      }
+    // 1. Check Redis session cache + user session version in a single pipelined MGET (only when Redis is enabled)
+    if (isRedisConfigured()) {
+      const redisStart = performance.now();
+      const [cachedSession, latestSessionToken] = await CacheService.mget<[CachedSessionPayload, string]>([
+        REDIS_KEYS.session(tokenHash),
+        REDIS_KEYS.userSessionVersion(decoded.userId),
+      ]);
+      perf.redisOps++;
+      perf.redisMs += performance.now() - redisStart;
 
-      // ── SINGLE ACTIVE SESSION ENFORCEMENT ──
-      if (user.activeSessionToken && decoded.sessionToken && decoded.sessionToken !== user.activeSessionToken) {
-        console.log(
-          `[SingleSession] Session invalidated for user ${user.id} - active login detected on another device/browser.`
-        );
-        return null;
+      if (cachedSession) {
+        if (
+          latestSessionToken &&
+          decoded.sessionToken &&
+          decoded.sessionToken !== latestSessionToken
+        ) {
+          perf.redisMisses++;
+          CacheService.del(REDIS_KEYS.session(tokenHash)).catch(() => {});
+          return null;
+        }
+        if (
+          cachedSession.activeSessionToken &&
+          decoded.sessionToken &&
+          decoded.sessionToken !== cachedSession.activeSessionToken
+        ) {
+          perf.redisMisses++;
+          return null;
+        }
+        perf.redisHits++;
+        return cachedSession.user;
       }
-    } catch (dbError: any) {
-      if (dbError?.message?.includes("Malformed ObjectID")) {
-        return null;
-      }
-      return {
-        id: decoded.userId,
-        email: decoded.email,
-        role: decoded.role,
-        displayName: decoded.email.split("@")[0],
-        avatarUrl: null,
-        isVerified: true,
-        verificationStatus: "VERIFIED",
-        city: null,
-        joinRank: 365,
-        membershipNumber: "TRV-0365",
-      };
+      perf.redisMisses++;
+    }
+
+    // 2. Authoritative MongoDB lookup with minimal projection
+    const mongoStart = performance.now();
+    const user = await db.user.findUnique({
+      where: { id: decoded.userId },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        activeSessionToken: true,
+        profile: {
+          select: {
+            displayName: true,
+            avatarUrl: true,
+            isVerified: true,
+            verificationStatus: true,
+            city: true,
+            membershipNumber: true,
+          },
+        },
+      },
+    });
+    perf.mongoQueries++;
+    perf.mongoMs += performance.now() - mongoStart;
+
+    if (!user) {
+      return null;
+    }
+
+    if (user.activeSessionToken && decoded.sessionToken && decoded.sessionToken !== user.activeSessionToken) {
+      return null;
     }
 
     const statusRaw = (user.profile?.verificationStatus || "").toString().trim().toLowerCase();
@@ -165,21 +205,29 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       verificationStatus: normalizedStatus,
       city: user.profile?.city || null,
       joinRank: 365,
-      membershipNumber:
-        user.profile?.membershipNumber || `TRV-0365`,
+      membershipNumber: user.profile?.membershipNumber || "TRV-0365",
     };
 
-    // Cache user session briefly (5000ms) for burst deduplication across rapid navigations
-    sessionCache.set(token, {
-      user: sessionUser,
-      expiresAt: Date.now() + 5000,
-    });
-
-    if (sessionCache.size > 2000) {
-      const now = Date.now();
-      sessionCache.forEach((v, k) => {
-        if (v.expiresAt < now) sessionCache.delete(k);
-      });
+    if (isRedisConfigured()) {
+      const payload: CachedSessionPayload = {
+        user: sessionUser,
+        activeSessionToken: user.activeSessionToken || null,
+      };
+      const cacheEntries: Array<{ key: string; value: unknown; ttlSeconds: number }> = [
+        { key: REDIS_KEYS.session(tokenHash), value: payload, ttlSeconds: SESSION_CACHE_TTL_SECONDS },
+      ];
+      if (user.activeSessionToken) {
+        cacheEntries.push({
+          key: REDIS_KEYS.userSessionVersion(user.id),
+          value: user.activeSessionToken,
+          ttlSeconds: env.sessionExpiryDays * 86400,
+        });
+      }
+      // Bounded await so serverless runtimes reliably persist the session cache without hanging
+      await Promise.race([
+        CacheService.setMany(cacheEntries).catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 150)),
+      ]);
     }
 
     return sessionUser;
@@ -196,13 +244,11 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     }
     console.error("Error in getCurrentUser:", error);
     return null;
+  } finally {
+    perf.authMs += performance.now() - authStart;
   }
 });
 
-/**
- * Authentication service abstraction layer.
- * Pre-configured for local JWT sessions, with interfaces ready for Supabase or external SSO.
- */
 export const AuthService = {
   getCookieName: () => COOKIE_NAME,
   getProvider: () => process.env.AUTH_PROVIDER || "local",

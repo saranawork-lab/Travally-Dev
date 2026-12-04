@@ -32,8 +32,8 @@ async function doFetchBadges(force = false) {
   }
 
   const now = Date.now();
-  // Don't refetch if fetched within last 8 seconds unless forced
-  if (!force && now - lastFetchTime < 8000) {
+  // Don't refetch if fetched within last 15 seconds unless forced
+  if (!force && now - lastFetchTime < 15000) {
     return;
   }
 
@@ -82,14 +82,14 @@ function ensureGlobalInterval() {
   globalIntervalStarted = true;
   setInterval(() => {
     doFetchBadges();
-  }, 12000);
+  }, 30000);
 
   const handleUpdate = () => doFetchBadges(true);
   window.addEventListener("travally_badges_updated", handleUpdate);
   window.addEventListener("storage", handleUpdate);
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && Date.now() - lastFetchTime > 8000) {
+    if (!document.hidden && Date.now() - lastFetchTime > 15000) {
       doFetchBadges();
     }
   });

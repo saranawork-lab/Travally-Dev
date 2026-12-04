@@ -28,3 +28,11 @@ These folders contain code that **only runs on the server**. They handle databas
 You might wonder why we don't just create a `frontend/` folder and a `backend/` folder at the root of the project. 
 
 Next.js relies on a strict file-system routing mechanism (the `src/app` directory). Moving API routes out of `src/app/api` or moving pages out of `src/app` would completely break the framework's routing, server-side rendering, and Vercel build process. The current structure is the industry best practice for Next.js and will be immediately familiar to any experienced React developer joining the team.
+
+
+## Database & Caching Architecture (MongoDB + Redis + Elasticsearch)
+
+- **MongoDB (`src/lib/db.ts`, `src/lib/mongo.ts`)**: Primary source of truth for all permanent records (users, profiles, activities, travel plans, chat messages, notifications, safety sessions, and `search_outbox`), plus indexed CRUD and simple primary-key lookups.
+- **Redis (`src/lib/redis.ts`, `src/server/services/cacheService.ts`)**: Cache-aside layer using pipelined `MGET`/`SET` and non-blocking cache population for sessions (`auth.ts`), public profiles (`profileService.ts`), community instants (`communityService.ts`), chat lists (`chats/route.ts`), unread message counters (`badgeService.ts`), presence (`presenceService.ts`), typing indicators (`chats/[id]/typing/route.ts`), and rate limiting.
+- **Elasticsearch (`src/lib/elasticsearch.ts`, `src/server/services/searchService.ts`, `src/server/services/searchSyncService.ts`)**: Full-text, fuzzy, tag, budget, date, autocomplete, and geospatial search using `_msearch` for users, activities, and travel plans, synchronized via MongoDB's `search_outbox` + distributed-locked `/api/cron/search-sync` worker with automatic case-insensitive MongoDB fallback.
+- **Request Instrumentation (`src/lib/perf.ts`)**: Request-scoped `Server-Timing` metrics (auth, Redis ops/hits/misses, MongoDB queries, Elasticsearch queries, block checks) enabled in development or when `PERF_LOGGING=true`.

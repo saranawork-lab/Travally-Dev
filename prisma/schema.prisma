@@ -62,6 +62,9 @@ model Profile {
   memberSince           DateTime  @default(now())
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+
+  @@index([city])
+  @@index([discoveryVisible])
 }
 
 model Activity {
@@ -98,6 +101,8 @@ model Activity {
   @@index([status])
   @@index([organizerId])
   @@index([category])
+  @@index([status, date])
+  @@index([organizerId, status, date])
 }
 
 model TravelPlan {
@@ -133,6 +138,8 @@ model TravelPlan {
   @@index([status])
   @@index([organizerId])
   @@index([travelStyle])
+  @@index([status, endDate])
+  @@index([organizerId, status, startDate])
 }
 
 model JoinRequest {
@@ -169,6 +176,8 @@ model Participant {
 
   @@index([userId, activityId])
   @@index([userId, travelPlanId])
+  @@index([activityId])
+  @@index([travelPlanId])
 }
 
 model Conversation {
@@ -228,6 +237,7 @@ model Block {
   createdAt DateTime @default(now())
 
   @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 model Report {

@@ -1,120 +1,23 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/mongo";
-import dbPrisma from "@/lib/db";
 import { ObjectId } from "mongodb";
+import { CommunityService } from "@/server/services/communityService";
 
 export const dynamic = "force-dynamic";
 
-let serverInstantsCache: any = null;
-let serverInstantsCacheTime = 0;
-const CACHE_TTL_MS = 10000; // 10 seconds
-
-let cachedPrismaUsers: any[] | null = null;
-let cachedPrismaUsersTime = 0;
-const PRISMA_USERS_CACHE_TTL = 60000; // 60 seconds
-
-// GET /api/home/instants?userId=xxx
+// GET /api/home/instants?userId=xxx&limit=50&cursor=xxx
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId");
+    const limitParam = searchParams.get("limit");
+    const cursor = searchParams.get("cursor");
+    const limit = limitParam ? parseInt(limitParam, 10) : 50;
 
-    if (!userId && serverInstantsCache && Date.now() - serverInstantsCacheTime < CACHE_TTL_MS) {
-      const cachedRes = NextResponse.json(serverInstantsCache);
-      cachedRes.headers.set("Cache-Control", "private, max-age=5, stale-while-revalidate=30");
-      return cachedRes;
-    }
-
-    // Fetch active users with 60s cache to avoid querying full user directory on every feed load
-    if (!cachedPrismaUsers || Date.now() - cachedPrismaUsersTime > PRISMA_USERS_CACHE_TTL) {
-      cachedPrismaUsers = await dbPrisma.user.findMany({
-        select: {
-          id: true,
-          profile: { select: { displayName: true, avatarUrl: true, isVerified: true } },
-        },
-      });
-      cachedPrismaUsersTime = Date.now();
-    }
-    const prismaUsers = cachedPrismaUsers;
-    const validUserMap = new Map(prismaUsers.map((u) => [u.id, u]));
-    const validUserIds = new Set(prismaUsers.map((u) => u.id));
-
-    if (userId && !validUserIds.has(userId)) {
-      return NextResponse.json({ success: true, posts: [], instants: [] });
-    }
-
-    const db = await getDb();
-    const query: any = {};
-    if (userId) {
-      query.authorId = userId;
-    }
-
-    const posts = await db
-      .collection("community_posts")
-      .find(query)
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .toArray();
-
-    // Auto-detect and purge any posts whose author accounts no longer exist
-    const orphanPostIds: ObjectId[] = [];
-    const validPosts = posts.filter((p) => {
-      const aId = p.authorId?.toString();
-      if (!aId || !validUserIds.has(aId)) {
-        orphanPostIds.push(p._id);
-        return false;
-      }
-      return true;
-    });
-
-    if (orphanPostIds.length > 0) {
-      db.collection("community_posts")
-        .deleteMany({ _id: { $in: orphanPostIds } })
-        .catch((err) => console.warn("Background orphan post cleanup warning:", err));
-    }
-
-    // Map _id to id, filter deleted commenters, and dynamically sync user names/avatars
-    const formatted = validPosts.map((p) => {
-      const authorId = p.authorId?.toString();
-      const userRecord = validUserMap.get(authorId);
-      const displayName = userRecord?.profile?.displayName || p.authorName;
-      const avatarUrl = userRecord?.profile?.avatarUrl || p.authorAvatar;
-      const isVerified = userRecord?.profile?.isVerified ?? p.isVerified;
-
-      // Filter out comments from accounts that are deleted
-      const rawComments = Array.isArray(p.comments) ? p.comments : [];
-      const validComments = rawComments.filter((c: any) => {
-        const cAuthorId = (c.authorId || c.userId)?.toString();
-        return cAuthorId && validUserIds.has(cAuthorId);
-      });
-
-      // Filter out likes/reposts from accounts that are deleted
-      const validLikedBy = (p.likedBy || []).filter((uid: any) => validUserIds.has(uid?.toString()));
-
-      return {
-        ...p,
-        id: p._id.toString(),
-        _id: undefined,
-        caption: p.content,
-        location: p.locationName,
-        userId: authorId,
-        userName: displayName,
-        userAvatar: avatarUrl,
-        isVerified,
-        likes: validLikedBy,
-        commentsCount: validComments.length,
-        comments: validComments,
-      };
-    });
-
-    const resultPayload = { success: true, posts: formatted, instants: formatted };
-    if (!userId) {
-      serverInstantsCache = resultPayload;
-      serverInstantsCacheTime = Date.now();
-    }
+    const resultPayload = await CommunityService.getInstants({ userId, limit, cursor });
     const response = NextResponse.json(resultPayload);
-    response.headers.set("Cache-Control", "private, max-age=5, stale-while-revalidate=30");
+    response.headers.set("Cache-Control", "private, max-age=10, stale-while-revalidate=30");
     return response;
   } catch (error) {
     console.error("Error fetching community instants:", error);
@@ -159,7 +62,7 @@ export async function POST(req: Request) {
     };
 
     const result = await db.collection("community_posts").insertOne(newPost);
-    serverInstantsCacheTime = 0;
+    await CommunityService.invalidateInstantsCache();
 
     return NextResponse.json({
       success: true,
@@ -197,11 +100,9 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    // Handle Repost
     if (action === "repost") {
       const repostedBy: string[] = Array.isArray(post.repostedBy) ? post.repostedBy : [];
       const hasReposted = repostedBy.includes(currentUser.id);
-
       const updatedRepostedBy = hasReposted
         ? repostedBy.filter((id) => id !== currentUser.id)
         : [...repostedBy, currentUser.id];
@@ -216,6 +117,7 @@ export async function PATCH(req: Request) {
           },
         }
       );
+      await CommunityService.invalidateInstantsCache();
 
       return NextResponse.json({
         success: true,
@@ -224,10 +126,8 @@ export async function PATCH(req: Request) {
       });
     }
 
-    // Default: Handle Like
     const likedBy: string[] = Array.isArray(post.likedBy) ? post.likedBy : [];
     const hasLiked = likedBy.includes(currentUser.id);
-
     const updatedLikedBy = hasLiked
       ? likedBy.filter((id) => id !== currentUser.id)
       : [...likedBy, currentUser.id];
@@ -242,6 +142,7 @@ export async function PATCH(req: Request) {
         },
       }
     );
+    await CommunityService.invalidateInstantsCache();
 
     return NextResponse.json({
       success: true,
@@ -284,7 +185,6 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    // Only author or admin can edit
     if (post.authorId !== currentUser.id && currentUser.role !== "ADMIN") {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
@@ -301,7 +201,7 @@ export async function PUT(req: Request) {
       { _id: new ObjectId(postId) },
       { $set: updateFields }
     );
-    serverInstantsCacheTime = 0;
+    await CommunityService.invalidateInstantsCache();
 
     return NextResponse.json({
       success: true,
@@ -340,13 +240,12 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    // Only author or admin can delete
     if (post.authorId !== currentUser.id && currentUser.role !== "ADMIN") {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
 
     await db.collection("community_posts").deleteOne({ _id: new ObjectId(postId) });
-    serverInstantsCacheTime = 0;
+    await CommunityService.invalidateInstantsCache();
 
     return NextResponse.json({ success: true });
   } catch (error) {

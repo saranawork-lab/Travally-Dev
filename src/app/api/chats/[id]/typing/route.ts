@@ -1,31 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { updateUserPresence, getUserPresence } from "@/lib/presence";
+import { ensureRedisConnected, getRedisClient, REDIS_KEYS } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 
-/**
- * In-memory typing status store with automatic TTL expiry.
- * Each conversation maps to a set of { userId, displayName, avatarUrl, expiresAt }.
- * Entries auto-expire after 4 seconds (if no fresh heartbeat arrives).
- *
- * This is intentionally ephemeral (in-memory) — typing status is transient
- * and does not need database persistence.
- */
 interface TypingEntry {
   userId: string;
   displayName: string;
   avatarUrl?: string;
-  expiresAt: number; // Date.now() + TTL
+  expiresAt: number;
 }
 
-const TYPING_TTL_MS = 4000; // 4 seconds
-
-// Global in-memory store: conversationId -> TypingEntry[]
+const TYPING_TTL_MS = 6000;
+const TYPING_TTL_SECONDS = 6;
 const typingStore = new Map<string, TypingEntry[]>();
 
-/** Remove expired entries for a conversation */
-function pruneExpired(conversationId: string): TypingEntry[] {
+function pruneExpiredMemory(conversationId: string): TypingEntry[] {
   const now = Date.now();
   const entries = typingStore.get(conversationId) || [];
   const active = entries.filter((e) => e.expiresAt > now);
@@ -37,11 +27,6 @@ function pruneExpired(conversationId: string): TypingEntry[] {
   return active;
 }
 
-/**
- * POST /api/chats/[id]/typing
- * Signal that the current user is typing (or stopped typing).
- * Body: { isTyping: boolean }
- */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await getCurrentUser();
@@ -51,35 +36,42 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const { id: conversationId } = params;
     const body = await req.json().catch(() => ({}));
-    const isTyping = body?.isTyping !== false; // default true
+    const isTyping = body?.isTyping !== false;
 
-    // Prune expired entries first
-    const entries = pruneExpired(conversationId);
+    const entry: TypingEntry = {
+      userId: user.id,
+      displayName: user.displayName || user.email?.split("@")[0] || "Traveler",
+      avatarUrl: user.avatarUrl || undefined,
+      expiresAt: Date.now() + TYPING_TTL_MS,
+    };
 
-    if (isTyping) {
-      // Upsert: refresh or add this user's typing entry
-      const existingIdx = entries.findIndex((e) => e.userId === user.id);
-      const entry: TypingEntry = {
-        userId: user.id,
-        displayName: user.displayName || user.email?.split("@")[0] || "Traveler",
-        avatarUrl: (user as any).avatarUrl || undefined,
-        expiresAt: Date.now() + TYPING_TTL_MS,
-      };
-
-      if (existingIdx >= 0) {
-        entries[existingIdx] = entry;
-      } else {
-        entries.push(entry);
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        await ensureRedisConnected(redis);
+        const key = REDIS_KEYS.typing(conversationId);
+        if (isTyping) {
+          await redis.hset(key, user.id, JSON.stringify(entry));
+          await redis.expire(key, TYPING_TTL_SECONDS);
+        } else {
+          await redis.hdel(key, user.id);
+        }
+        return NextResponse.json({ ok: true });
+      } catch {
+        // Fall through to memory store
       }
+    }
+
+    const entries = pruneExpiredMemory(conversationId);
+    if (isTyping) {
+      const idx = entries.findIndex((e) => e.userId === user.id);
+      if (idx >= 0) entries[idx] = entry;
+      else entries.push(entry);
       typingStore.set(conversationId, entries);
     } else {
-      // Remove this user's typing entry
       const filtered = entries.filter((e) => e.userId !== user.id);
-      if (filtered.length === 0) {
-        typingStore.delete(conversationId);
-      } else {
-        typingStore.set(conversationId, filtered);
-      }
+      if (filtered.length === 0) typingStore.delete(conversationId);
+      else typingStore.set(conversationId, filtered);
     }
 
     return NextResponse.json({ ok: true });
@@ -89,10 +81,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-/**
- * GET /api/chats/[id]/typing
- * Returns list of users currently typing in this conversation (excluding the requester).
- */
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await getCurrentUser();
@@ -101,33 +89,41 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
 
     const { id: conversationId } = params;
+    const now = Date.now();
+    let activeEntries: TypingEntry[] = [];
 
-    // Refresh requesting user's active presence in the app
-    updateUserPresence(user.id, true).catch(() => {});
-
-    // Prune and get active entries, excluding the requesting user
-    const active = pruneExpired(conversationId);
-    const others = active.filter((e) => e.userId !== user.id);
-
-    // Optional: live presence check for companion in direct chats
-    const otherUserId = req.nextUrl.searchParams.get("otherUserId");
-    let companionPresence = null;
-    if (otherUserId) {
-      companionPresence = await getUserPresence(otherUserId);
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        await ensureRedisConnected(redis);
+        const rawMap = await redis.hgetall(REDIS_KEYS.typing(conversationId));
+        activeEntries = Object.values(rawMap)
+          .map((v) => {
+            try {
+              return JSON.parse(v) as TypingEntry;
+            } catch {
+              return null;
+            }
+          })
+          .filter((e): e is TypingEntry => Boolean(e && e.expiresAt > now));
+      } catch {
+        activeEntries = pruneExpiredMemory(conversationId);
+      }
+    } else {
+      activeEntries = pruneExpiredMemory(conversationId);
     }
 
-    const response = NextResponse.json({
-      typingUsers: others.map((e) => ({
+    const typingUsers = activeEntries
+      .filter((e) => e.userId !== user.id)
+      .map((e) => ({
         userId: e.userId,
         displayName: e.displayName,
         avatarUrl: e.avatarUrl,
-      })),
-      companionPresence,
-    });
-    response.headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
-    return response;
+      }));
+
+    return NextResponse.json({ typingUsers });
   } catch (error) {
     console.error("GET typing error:", error);
-    return NextResponse.json({ error: "Failed to get typing status" }, { status: 500 });
+    return NextResponse.json({ typingUsers: [] });
   }
 }

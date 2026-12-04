@@ -20,6 +20,7 @@ import { getBadgeForRank, parseRankFromMembership } from "@/lib/badges";
 import { VirtualMembershipCard } from "@/components/profile/VirtualMembershipCard";
 import { UserProfileTabs } from "@/components/profile/UserProfileTabs";
 import { useLanguage } from "@/context/LanguageContext";
+import { compressImageFile } from "@/lib/imageCompression";
 
 export default function MyProfilePage() {
   const { currentUser, refreshUser } = useAuth();
@@ -74,25 +75,20 @@ export default function MyProfilePage() {
     fetchProfile();
   }, []);
 
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const result = reader.result as string;
-        setAvatarUrl(result);
-        setIsAvatarMenuOpen(false);
-        try {
-          await fetch("/api/profile", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ avatarUrl: result }),
-          });
-        } catch (err) {
-          console.error("Failed to persist avatar:", err);
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, "avatar");
+      setAvatarUrl(compressed);
+      setIsAvatarMenuOpen(false);
+      await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarUrl: compressed }),
+      });
+    } catch (err) {
+      console.error("Failed to compress/persist avatar:", err);
     }
   };
 

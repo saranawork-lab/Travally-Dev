@@ -4,6 +4,7 @@ import { getChatRetentionInfo } from "@/lib/chatRetention";
 import { getDb } from "@/lib/mongo";
 import { ObjectId } from "mongodb";
 import { updateUserPresence, getUserPresence } from "@/lib/presence";
+import { BadgeService } from "@/server/services/badgeService";
 
 export interface CreateMessageInput {
   conversationId: string;
@@ -84,6 +85,8 @@ export const ChatService = {
         }
 
         if (unreadToUpdate.length > 0) {
+          BadgeService.markConversationRead(userId, conversationId).catch(() => {});
+          BadgeService.invalidateUserBadges(userId).catch(() => {});
           Promise.all(
             unreadToUpdate.map((item) =>
               db.message.update({
@@ -260,6 +263,8 @@ export const ChatService = {
     }
 
     if (unreadMessagesToUpdate.length > 0) {
+      BadgeService.markConversationRead(userId, conversationId).catch(() => {});
+      BadgeService.invalidateUserBadges(userId).catch(() => {});
       Promise.all(
         unreadMessagesToUpdate.map((item) =>
           db.message.update({
@@ -268,6 +273,8 @@ export const ChatService = {
           }).catch(() => {})
         )
       ).catch(() => {});
+    } else {
+      BadgeService.markConversationRead(userId, conversationId).catch(() => {});
     }
 
     // Resolve other user's clean profile name when 2 persons are in the conversation
@@ -489,6 +496,9 @@ export const ChatService = {
 
         const otherParticipants = participants.filter((p) => p.userId !== userId);
         if (otherParticipants.length > 0) {
+          const recipientIds = otherParticipants.map((p) => p.userId);
+          BadgeService.incrementUnread(recipientIds, conversationId, message.id).catch(() => {});
+          Promise.all(recipientIds.map((uid) => BadgeService.invalidateUserBadges(uid))).catch(() => {});
           const senderName = userDisplayName || "Companion";
           let previewSnippet = "Shared a message";
 
